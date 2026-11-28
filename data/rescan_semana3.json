@@ -20,6 +20,18 @@
       "notes": "Lockfile reverted to 4.2.1 in a merge"
     },
     {
+      "id": "w3-013",
+      "source": "dependency-scanner",
+      "category": "code",
+      "cve": "CVE-2026-38888",
+      "cvss": 6.1,
+      "title": "Prototype pollution in deep-merge-lite",
+      "package": { "name": "deep-merge-lite", "ecosystem": "npm", "version": "2.1.0", "fixedVersion": "2.1.1" },
+      "exploitPublic": false,
+      "asset": { "repo": "marketing-landing", "environment": "production", "internetFacing": true },
+      "notes": "Nuevo hallazgo en un repo sin dueño en el inventario: lo asigna la regla aprendida R-001"
+    },
+    {
       "id": "w3-007",
       "source": "sast-scanner",
       "category": "code",

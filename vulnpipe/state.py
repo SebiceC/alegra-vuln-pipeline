@@ -120,6 +120,7 @@ def _decision_fields(decision: Decision) -> dict:
         "ssvc_inputs": decision.ssvc.inputs,
         "ssvc_row": decision.ssvc.table_row,
         "human_required_reasons": decision.human_required_reasons,
+        "rules_applied": decision.rules_applied,
         "last_decision": decision.model_dump(mode="json"),
     }
 
@@ -209,6 +210,12 @@ def apply_decisions(decisions: list[Decision], store: StateStore, *, at: datetim
             "forensic_triage_required": state.forensic_triage_required or decision.forensic_triage_required,
             "autonomy_level": max(state.autonomy_level, decision.autonomy_level, key=_LEVELS.index),
         }
+        # Lo que decidió una persona no lo pisa un lote nuevo (p. ej. el dueño asignado).
+        if any(h.action.value == "assign_owner" for h in state.human_decisions):
+            update["owner"] = state.owner
+            update["human_required_reasons"] = [
+                r for r in update["human_required_reasons"] if r != "no_owner_in_inventory"
+            ]
         state = state.model_copy(update=update)
 
         if state.vex_status is FX:

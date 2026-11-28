@@ -137,6 +137,7 @@ class HumanAction(StrEnum):
     RETIRE = "retire"
     CONFIRM_NOT_AFFECTED = "confirm_not_affected"
     MARK_FALSE_POSITIVE = "mark_false_positive"
+    ASSIGN_OWNER = "assign_owner"
 
 
 class RuleStatus(StrEnum):
@@ -429,6 +430,8 @@ class Decision(BaseModel):
     cwe: str | None = None
     title: str | None = None
     package_name: str | None = None
+    package_scope: str | None = None
+    repo: str | None = None
     exposed: bool = False
     # Activos afectados según los hallazgos de ESTE lote (base del cierre por re-escaneo).
     assets: list[str] = Field(default_factory=list)
@@ -514,6 +517,10 @@ class GroupState(BaseModel):
     escalated_to: str | None = None
     human_decisions: list[HumanDecision] = Field(default_factory=list)
 
+    # Análisis de IA ya VERIFICADO por código (F6) y reglas aplicadas.
+    ai_analysis: dict[str, Any] = Field(default_factory=dict)
+    rules_applied: list[str] = Field(default_factory=list)
+
     @property
     def is_open(self) -> bool:
         return self.vex_status in (VexStatus.AFFECTED, VexStatus.UNDER_INVESTIGATION)
@@ -530,6 +537,7 @@ class HumanDecision(BaseModel):
     reason: str | None = None
     until: date | None = None
     evidence: str | None = None
+    owner: str | None = None  # solo para assign_owner
     ts: datetime
 
     @model_validator(mode="after")
@@ -541,6 +549,8 @@ class HumanDecision(BaseModel):
                 raise ValueError("accept_risk exige un motivo")
         if self.action is HumanAction.CONFIRM_NOT_AFFECTED and not self.evidence:
             raise ValueError("confirm_not_affected exige evidencia (p. ej. sbom:<activo>)")
+        if self.action is HumanAction.ASSIGN_OWNER and not self.owner:
+            raise ValueError("assign_owner exige el equipo dueño (owner)")
         if self.action in (HumanAction.REJECT, HumanAction.MARK_FALSE_POSITIVE) and not self.reason:
             raise ValueError(f"{self.action.value} exige un motivo")
         return self
@@ -562,6 +572,7 @@ RULE_MATCH_FIELDS = frozenset(
         "component_in_runtime",
         "manipulation_suspected",
         "ssvc.decision",
+        "root_cause",
     }
 )
 

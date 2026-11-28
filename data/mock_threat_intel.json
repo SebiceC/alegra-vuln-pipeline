@@ -12,6 +12,7 @@
     { "cve": "CVE-2026-34444", "kev": false, "epss": 0.02 },
     { "cve": "CVE-2026-35555", "kev": false, "epss": 0.04 },
     { "cve": "CVE-2026-36666", "kev": false, "epss": 0.01 },
-    { "cve": "CVE-2026-37777", "kev": false, "epss": 0.06 }
+    { "cve": "CVE-2026-37777", "kev": false, "epss": 0.06 },
+    { "cve": "CVE-2026-38888", "kev": false, "epss": 0.03 }
   ]
 }

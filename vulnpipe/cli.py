@@ -197,11 +197,20 @@ def _cmd_run(args: argparse.Namespace) -> int:
     import os
 
     from vulnpipe.pipeline import run_batch
+    from vulnpipe.rules import RuleBook
 
     env, ws, store, ledger = _open(args)
     at = _parse_dt(args.at) if args.at else None
+    rulebook = RuleBook(ws.output("rules.json"))
     try:
-        result = run_batch(args.file.read_bytes(), env, store, ledger, received_at=at)
+        result = run_batch(
+            args.file.read_bytes(),
+            env,
+            store,
+            ledger,
+            received_at=at,
+            rules=rulebook.active((at or _parse_dt(None)).date()),
+        )
     except (OSError, ValueError) as exc:
         store.close()
         print(f"ERROR         lote inválido: {str(exc).splitlines()[0]}")
@@ -216,6 +225,22 @@ def _cmd_run(args: argparse.Namespace) -> int:
     for change in result.changes:
         origin = change.from_status.value if change.from_status else "nuevo"
         print(f"CAMBIO  {change.group_id}  {origin} → {change.to_status.value}  ({change.actor}: {change.reason})")
+    for d in result.decisions:
+        for rule_id in d.rules_applied:
+            print(f"REGLA   {d.group_id}  {rule_id} aplicada (dueño: {d.owner})")
+
+    llm = args.llm or env.policy.policy.ai.provider
+    if llm != "none":
+        from vulnpipe.agent.providers import ProviderError, make_provider
+        from vulnpipe.agent.runner import run_agent
+
+        try:
+            provider = make_provider(llm)
+        except (ProviderError, ImportError) as exc:
+            print(f"AVISO   IA no disponible ({exc}); se sigue en modo determinista")
+        else:
+            for line in run_agent(result, env, store, ledger, provider, at=ing.received_at):
+                print(f"IA      {line}")
 
     if args.live:
         from vulnpipe.tickets import GitHubIssuesSink, UrllibGitHubClient, build_tickets
@@ -247,6 +272,7 @@ def _cmd_decide(args: argparse.Namespace) -> int:
             reason=args.reason,
             until=_parse_dt(args.until).date() if args.until else None,
             evidence=args.evidence,
+            owner=args.owner,
             ts=now,
         )
         state = apply_human_decision(
@@ -326,6 +352,50 @@ def _cmd_explain(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_learn(args: argparse.Namespace) -> int:
+    """La IA propone reglas a partir de los casos resueltos por personas (G5b)."""
+    from vulnpipe.agent.learn import propose_rules
+    from vulnpipe.agent.providers import ProviderError, make_provider
+    from vulnpipe.rules import RuleBook
+
+    env, ws, store, ledger = _open(args)
+    try:
+        provider = make_provider(args.llm or env.policy.policy.ai.provider)
+    except (ProviderError, ImportError) as exc:
+        store.close()
+        print(f"ERROR   IA no disponible: {exc}")
+        return EXIT_INVALID_BATCH
+    _, log = propose_rules(store, provider, RuleBook(ws.output("rules.json")), ledger, now=_parse_dt(args.at))
+    store.close()
+    for line in log:
+        print(line)
+    print(
+        "Las reglas propuestas no se aplican hasta que una persona las apruebe: vulnpipe rules approve <id> --by <id>"
+    )
+    return EXIT_OK
+
+
+def _cmd_rules(args: argparse.Namespace) -> int:
+    from vulnpipe.models import RuleStatus
+    from vulnpipe.rules import RuleBook
+
+    env, ws, store, ledger = _open(args)
+    store.close()
+    book = RuleBook(ws.output("rules.json"))
+    if args.rules_cmd == "list":
+        for r in book.rules:
+            print(f"{r.id}  {r.status.value:<9} {r.effect.value:<32} {r.match}  {r.params}  — {r.description}")
+        return EXIT_OK
+    status = RuleStatus.ACTIVE if args.rules_cmd == "approve" else RuleStatus.RETIRED
+    rule = book.set_status(args.rule_id, status, by=args.by)
+    book.save()
+    ledger.append(
+        f"rule_{args.rules_cmd}", ts=_parse_dt(args.at), actor=f"human:{args.by}", payload=rule.model_dump(mode="json")
+    )
+    print(f"{rule.id} → {rule.status.value} por {args.by}")
+    return EXIT_OK
+
+
 def _cmd_verify_ledger(args: argparse.Namespace) -> int:
     from vulnpipe.ledger import verify_ledger
 
@@ -370,6 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--at", help="hora de recepción (ISO); por defecto, ahora")
     p_run.add_argument("--live", action="store_true", help="crea/actualiza issues reales en GitHub")
     p_run.add_argument("--repo", help="owner/repo para --live")
+    p_run.add_argument("--llm", choices=["none", "offline", "bedrock", "anthropic"], help="por defecto, la política")
     _add_env_args(p_run)
     p_run.set_defaults(func=_cmd_run)
 
@@ -377,8 +448,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_decide.add_argument("group")
     p_decide.add_argument(
         "action",
-        choices=["approve", "reject", "accept_risk", "retire", "confirm_not_affected", "mark_false_positive"],
+        choices=[
+            "approve",
+            "reject",
+            "accept_risk",
+            "retire",
+            "confirm_not_affected",
+            "mark_false_positive",
+            "assign_owner",
+        ],
     )
+    p_decide.add_argument("--owner", help="equipo dueño (assign_owner)")
     p_decide.add_argument("--by", required=True)
     p_decide.add_argument("--reason")
     p_decide.add_argument("--until", help="fecha de revisión (accept_risk)")
@@ -401,6 +481,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_explain.add_argument("group")
     _add_env_args(p_explain)
     p_explain.set_defaults(func=_cmd_explain)
+
+    p_learn = sub.add_parser("learn", help="la IA propone reglas a partir de casos resueltos por personas")
+    p_learn.add_argument("--llm", choices=["offline", "bedrock", "anthropic"])
+    p_learn.add_argument("--at")
+    _add_env_args(p_learn)
+    p_learn.set_defaults(func=_cmd_learn)
+
+    p_rules = sub.add_parser("rules", help="lista, aprueba o retira reglas aprendidas")
+    rules_sub = p_rules.add_subparsers(dest="rules_cmd", required=True)
+    for name in ("list", "approve", "retire"):
+        p = rules_sub.add_parser(name)
+        if name != "list":
+            p.add_argument("rule_id")
+            p.add_argument("--by", required=True)
+        p.add_argument("--at")
+        _add_env_args(p)
+        p.set_defaults(func=_cmd_rules)
 
     p_verify = sub.add_parser("verify-ledger", help="verifica la cadena de hashes del ledger")
     p_verify.add_argument("path", type=Path, nargs="?")

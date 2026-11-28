@@ -30,6 +30,8 @@ REASON_TEXT = {
     "fleet_reboot": "Aprobar el reemplazo progresivo de nodos",
     "no_owner_in_inventory": "Asignar dueño: el activo no está en el inventario",
     "no_fix_available": "Sin parche: aplicar la mitigación y reevaluar",
+    "source_contradiction": "Las fuentes se contradicen: confirmar con el mantenedor antes de decidir",
+    "ai_reachability": "La IA verificó un punto de entrada sin autenticación: revisar la nueva prioridad",
 }
 
 
@@ -92,6 +94,24 @@ def _body(state: GroupState, kind: str) -> str:
     ]
     if d.get("mitigation"):
         lines.append(f"**Mitigación mientras no hay parche:** {md_escape(d['mitigation'])}")
+    ai = state.ai_analysis
+    if ai:
+        lines += ["", "**Análisis de IA (verificado por código; sugiere, no decide):**"]
+        if "summary" in ai:
+            lines.append(f"- Resumen: {md_escape(ai['summary']['output'].get('summary_es'))}")
+        if "reachability" in ai:
+            r = ai["reachability"]["output"]
+            cites = ", ".join(f"`{md_escape(e['file'])}:{e['line']}`" for e in r.get("evidence", []))
+            lines.append(f"- Reachability: {'alcanzable' if r.get('reachable') else 'no alcanzable'} {cites}")
+        if "contrast" in ai:
+            for c in ai["contrast"]["output"].get("contradictions", []):
+                lines.append(f"- Contradicción entre fuentes: {md_escape(c)}")
+        if "remediation" in ai:
+            draft = ai["remediation"]["output"]
+            risk = draft.get("breaking_change_risk")
+            lines.append(f"- Borrador de PR: {md_escape(draft.get('pr_title'))} (riesgo de cambio: {risk})")
+        first = next(iter(ai.values()))
+        lines.append(f"- Modelo: {md_escape(first.get('model_id'))} · prompt {first.get('prompt_version')}")
     reasons = [r for r in state.human_required_reasons if r in REASON_TEXT]
     if reasons:
         lines += ["", "**Requiere una persona:**", *[f"- [ ] {REASON_TEXT[r]}" for r in reasons]]

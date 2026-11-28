@@ -104,6 +104,11 @@ def _apply(
     if d.action is HumanAction.REJECT:
         return state.model_copy(update={"rejected_reason": d.reason})
 
+    if d.action is HumanAction.ASSIGN_OWNER:
+        # Resuelve "sin dueño en el inventario"; la IA puede convertirlo en regla (F6).
+        reasons = [r for r in state.human_required_reasons if r != "no_owner_in_inventory"]
+        return state.model_copy(update={"owner": d.owner, "human_required_reasons": reasons})
+
     if d.action is HumanAction.ACCEPT_RISK:
         if state.vex_status is not VexStatus.AFFECTED:
             raise HumanDecisionError("solo se acepta el riesgo de algo confirmado como affected")

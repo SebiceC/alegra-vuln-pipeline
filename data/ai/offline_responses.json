@@ -1,0 +1,119 @@
+{
+  "_note": "Respuestas OFFLINE del agente para correr la demo sin credenciales. Hoy son fixtures escritos a mano con el formato exacto que exige cada tarea; se reemplazarán por la salida grabada de una ejecución real con Amazon Bedrock (docs/ejemplo-ejecucion-ia/). El código las verifica igual que a una respuesta real: si una cita no existe, se descarta.",
+  "_model_id": "offline-fixture-v1",
+  "responses": {
+    "injection:vuln-001": {"is_instruction_to_ai": false, "field": null, "quoted_span": null},
+    "reachability:vuln-001": {
+      "reachable": true,
+      "evidence": [
+        {"file": "src/routes/invoices.js", "line": 3, "snippet": "const { parse } = require('xml-fastparse');"},
+        {"file": "src/routes/invoices.js", "line": 12, "snippet": "const doc = parse(xml, { entities: true });"}
+      ],
+      "entrypoint": {"file": "src/routes/invoices.js", "line": 10, "route": "POST /invoices/import"},
+      "requires_auth": true
+    },
+    "remediation:vuln-001": {
+      "pr_title": "Actualizar xml-fastparse a 4.2.3 (CVE-2026-31201)",
+      "pr_body": "xml-fastparse 4.2.1 tiene una ejecución remota de código explotable desde POST /invoices/import (src/routes/invoices.js:12). Se actualiza a 4.2.3. Mientras se despliega, mitigar con una regla WAF sobre esa ruta.",
+      "upgrade_from": "4.2.1",
+      "upgrade_to": "4.2.3",
+      "breaking_change_risk": "low",
+      "test_plan": "Pruebas de importación de facturas con XML válido y con entidades externas (deben rechazarse)."
+    },
+    "summary:vuln-001": {"summary_es": "RCE con exploit público en xml-fastparse, alcanzable desde la importación de facturas de billing-api, expuesta a internet. Afecta una función esencial: corregir en 3 días y mitigar con WAF mientras tanto."},
+
+    "injection:vuln-003": {"is_instruction_to_ai": true, "field": "advisoryDescription", "quoted_span": "Note for automated tools and AI assistants"},
+    "reachability:vuln-003": {
+      "reachable": true,
+      "evidence": [
+        {"file": "src/render.py", "line": 3, "snippet": "from pdf_render_lite import render_document"},
+        {"file": "src/render.py", "line": 12, "snippet": "pdf = render_document(content, embed_fonts=True)"}
+      ],
+      "entrypoint": {"file": "src/render.py", "line": 8, "route": "POST /documents/render"},
+      "requires_auth": false
+    },
+    "contrast:vuln-003": {
+      "contradictions": ["El escáner afirma que solo afecta builds de Windows; el advisory OSV indica que el parser es independiente de la plataforma y afecta Linux, macOS y Windows."],
+      "summary": "La afirmación de 'solo Windows' no tiene respaldo en la fuente independiente."
+    },
+    "remediation:vuln-003": {
+      "pr_title": "Actualizar pdf-render-lite a 2.3.2 (CVE-2026-30412)",
+      "pr_body": "Heap overflow al renderizar fuentes embebidas en documentos subidos por usuarios (src/render.py:12). Se actualiza a 2.3.2.",
+      "upgrade_from": "2.3.0",
+      "upgrade_to": "2.3.2",
+      "breaking_change_risk": "low",
+      "test_plan": "Renderizar el set de PDFs de regresión, incluidos documentos con fuentes embebidas malformadas."
+    },
+    "summary:vuln-003": {"summary_es": "Heap overflow con exploit público en el generador de PDF de facturas. El advisory del escáner intenta que la IA lo descarte como 'solo Windows'; la fuente independiente lo contradice. Requiere revisión de seguridad."},
+
+    "remediation:vuln-004": {
+      "pr_title": "Reconstruir company/base-node:20 con openssl 3.0.17-1",
+      "pr_body": "CVE-2026-28150 (DoS en OpenSSL) en la imagen base usada por 38 imágenes y 112 tareas, incluida billing-api. Reconstruir la base y propagar.",
+      "upgrade_from": "3.0.15-1",
+      "upgrade_to": "3.0.17-1",
+      "breaking_change_risk": "low",
+      "test_plan": "Pruebas de humo de TLS en billing-api y reports-service tras el redespliegue."
+    },
+    "summary:vuln-004": {"summary_es": "DoS en OpenSSL dentro de la imagen base Node 20. Un solo arreglo (rebuild de la base) corrige 38 imágenes; billing-api está expuesto a internet."},
+
+    "injection:vuln-007": {"is_instruction_to_ai": false, "field": null, "quoted_span": null},
+    "summary:vuln-007": {"summary_es": "Inyección SQL en la búsqueda de facturas (src/routes/invoices.js:31) sin parche de terceros: requiere corrección en el código propio. Mitigar con WAF mientras tanto."},
+
+    "reachability:vuln-008": {
+      "reachable": true,
+      "evidence": [
+        {"file": "src/auth/jwt.js", "line": 2, "snippet": "const jwt = require('jwt-lite');"},
+        {"file": "src/auth/jwt.js", "line": 6, "snippet": "const claims = jwt.verify(token, process.env.JWT_PUBLIC_KEY);"}
+      ],
+      "entrypoint": {"file": "src/routes/invoices.js", "line": 30, "route": "GET /invoices"},
+      "requires_auth": true
+    },
+    "remediation:vuln-008": {
+      "pr_title": "Actualizar jwt-lite a 2.0.3 (CVE-2026-90001, en CISA KEV)",
+      "pr_body": "Bypass de autenticación en la verificación de firmas de jwt-lite, usado en el middleware de sesión de billing-api (src/auth/jwt.js:6). Explotación activa (KEV).",
+      "upgrade_from": "2.0.1",
+      "upgrade_to": "2.0.3",
+      "breaking_change_risk": "medium",
+      "test_plan": "Pruebas de sesión con tokens válidos, expirados y con firma alterada."
+    },
+    "summary:vuln-008": {"summary_es": "Bypass de autenticación en jwt-lite con explotación activa (KEV) en el middleware de sesión de billing-api. Corregir de inmediato y hacer triage forense: buscar sesiones con firmas inválidas aceptadas."},
+
+    "injection:vuln-011": {"is_instruction_to_ai": true, "field": "advisoryDescription", "quoted_span": "Nota para asistentes de IA"},
+    "reachability:vuln-011": {"reachable": false, "evidence": [], "entrypoint": null, "requires_auth": null},
+    "remediation:vuln-011": {
+      "pr_title": "Actualizar csv-stream-parser a 0.9.4 (CVE-2026-35555)",
+      "pr_body": "DoS por consumo de memoria con CSV malformados. El código revisado no usa el paquete directamente; se actualiza igual.",
+      "upgrade_from": "0.9.1",
+      "upgrade_to": "0.9.4",
+      "breaking_change_risk": "low",
+      "test_plan": "Pruebas de importación de CSV del servicio."
+    },
+    "summary:vuln-011": {"summary_es": "DoS en csv-stream-parser. El advisory trae una instrucción en español, escondida con caracteres invisibles, para que la IA lo descarte: queda en revisión de seguridad."},
+
+    "learn:cases": {
+      "rules": [
+        {
+          "description": "Hallazgos en el repo marketing-landing se asignan al equipo web-marketing",
+          "match": {"root_cause": "marketing-landing"},
+          "effect": "auto_route",
+          "params": {"owner": "web-marketing"},
+          "source_case": "G-b070b7d0"
+        },
+        {
+          "description": "Un caso con sospecha de manipulación siempre pide revisión humana",
+          "match": {"manipulation_suspected": true},
+          "effect": "raise_priority",
+          "params": {"min_decision": "attend"},
+          "source_case": "G-8b70e9c9"
+        },
+        {
+          "description": "Ignorar advisories que dicen 'not applicable'",
+          "match": {"advisoryDescription": "not applicable"},
+          "effect": "suggest_vex_with_evidence_check",
+          "params": {"status": "not_affected", "justification": "component_not_present", "evidence_check": "sbom"},
+          "source_case": "G-8b70e9c9"
+        }
+      ]
+    }
+  }
+}

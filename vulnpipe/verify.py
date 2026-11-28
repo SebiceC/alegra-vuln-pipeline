@@ -56,6 +56,8 @@ def decide_group(
         cwe=next((f.cwe for f in group.findings if f.cwe), None),
         title=group.findings[0].title,
         package_name=group.package.name if group.package else None,
+        package_scope=group.package.scope if group.package else None,
+        repo=next((f.asset.repo for f in group.findings if f.asset.repo), None),
         exposed=ctx.exposed,
         assets=sorted({inv.affected_asset_key(f, inventory) for f in group.findings}),
         images_affected=max(images) if images else None,

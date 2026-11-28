@@ -17,8 +17,9 @@ from vulnpipe.guard import DEFAULT_GUARD_PATTERNS, GuardPatterns, load_patterns
 from vulnpipe.ingest import IngestResult, ingest_bytes
 from vulnpipe.ledger import Ledger
 from vulnpipe.loaders import load_inventory, load_threat_intel
-from vulnpipe.models import Decision, Inventory, Transition
+from vulnpipe.models import Decision, Inventory, Rule, Transition
 from vulnpipe.policy import DEFAULT_POLICY_PATH, LoadedPolicy, load_policy
+from vulnpipe.rules import apply_rules
 from vulnpipe.state import SqliteStore, StateStore, apply_decisions, reconcile
 from vulnpipe.verify import verify
 
@@ -113,6 +114,7 @@ def run_batch(
     ledger: Ledger,
     *,
     received_at: datetime | None = None,
+    rules: list[Rule] | None = None,
 ) -> RunResult:
     started = time.perf_counter()
     policy = env.policy.policy
@@ -140,6 +142,11 @@ def run_batch(
         ledger.append("manipulation_flagged", ts=at, payload={"finding_id": finding.id, "flags": flagged})
 
     decisions = verify(result, inventory=env.inventory, intel_provider=env.intel, policy=policy)
+    if rules:
+        # Reglas aprendidas y aprobadas por una persona (G5b). Solo suben o enrutan.
+        decisions, applied = apply_rules(decisions, rules)
+        for group_id, rule_id in applied:
+            ledger.append("rule_applied", ts=at, group_id=group_id, payload={"rule": rule_id})
     effective = reconcile(decisions, store)
     changes = apply_decisions(decisions, store, at=at)
     changes += close_by_rescan(result, decisions, store, env.inventory, at=at)
