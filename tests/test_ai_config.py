@@ -94,3 +94,18 @@ def test_refusal_and_sdk_errors_become_provider_errors():
     with pytest.raises(ProviderError, match="AccessDenied"):
         failing.complete(task="t", key="k", system="", user="", max_tokens=1)
     assert "latency_ms" in failing.last_call
+
+
+def test_api_error_body_is_surfaced():
+    class ApiError(Exception):
+        body = {"type": "error", "error": {"type": "invalid_request_error", "message": "credit balance is too low"}}
+
+        def __str__(self):
+            return "Error code: 400"
+
+    class Failing(_FakeClient):
+        def create(self, **kwargs):
+            raise ApiError()
+
+    with pytest.raises(ProviderError, match=r"\[invalid_request_error\] credit balance is too low"):
+        _Fake(Failing()).complete(task="t", key="k", system="", user="", max_tokens=1)

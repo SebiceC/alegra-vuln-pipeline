@@ -151,7 +151,7 @@ def run_agent(
                     model_id=routed.label,
                 )
                 # Visible en consola y en la salida de Step Functions, no solo en el ledger.
-                log.append(f"{state.group_id} {name}: ERROR ({str(exc)[:160]})")
+                log.append(f"{state.group_id} {name}: ERROR ({str(exc)[:300]})")
                 continue
             ledger.append(
                 "ai_suggestion" if tr.accepted else "ai_suggestion_rejected",

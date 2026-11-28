@@ -11,6 +11,7 @@ Solo lo verificado se usa, y solo para SUBIR el riesgo o aportar texto y evidenc
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -25,6 +26,21 @@ from vulnpipe.models import FindingGroup, GroupState
 FORBIDDEN_KEYS = {"status", "vex", "ssvc", "decision", "priority", "lower_to", "close", "merge", "deploy",
                   "autonomy", "not_affected", "severity"}  # fmt: skip
 AUTH_MARKERS = ("requireSession", "authenticate", "login_required", "Depends(auth", "@requires_auth")
+# Línea que DEFINE el control de autenticación (no que lo aplica a una ruta). Si la IA señala como
+# punto de entrada la definición del middleware, el código vulnerable corre ANTES de autenticar
+# (p. ej. jwt.verify dentro de requireSession): es pre-autenticación, alcanzable sin sesión.
+_AUTH_DEFINITION = re.compile(
+    r"^\s*(?:export\s+)?(?:async\s+)?(?:function|def|const|let|var)\s+(?:"
+    + "|".join(re.escape(m) for m in AUTH_MARKERS if m.isidentifier())
+    + r")\b"
+)
+
+
+def _entrypoint_requires_auth(line: str) -> bool:
+    """¿La línea del punto de entrada aplica autenticación? La definición del middleware no cuenta."""
+    if _AUTH_DEFINITION.search(line):
+        return False
+    return any(marker in line for marker in AUTH_MARKERS)
 
 
 # --- Esquemas de salida ------------------------------------------------------
@@ -180,7 +196,7 @@ def reachability(inputs: AgentInputs, provider: LLMProvider, prompts: Prompts, k
             lines = files.get(ep.file)
             if lines is None or not 1 <= ep.line <= len(lines):
                 return TaskResult("reachability", False, result.model_dump(), reason="punto de entrada inexistente")
-            actual_auth = any(marker in lines[ep.line - 1] for marker in AUTH_MARKERS)
+            actual_auth = _entrypoint_requires_auth(lines[ep.line - 1])
             if result.requires_auth is not None and result.requires_auth != actual_auth:
                 return TaskResult(
                     "reachability", False, result.model_dump(), reason="la afirmación sobre autenticación es falsa"

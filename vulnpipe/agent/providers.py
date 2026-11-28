@@ -67,6 +67,24 @@ def parse_json(text: str) -> dict[str, Any]:
         raise ProviderError(f"JSON inválido en la respuesta: {exc}") from exc
 
 
+def _describe(exc: Exception) -> str:
+    """Error legible: el SDK v2 deja en str(exc) solo "Error code: 400"; el motivo viene en el cuerpo.
+
+    El cuerpo de error de la API (tipo y mensaje) no contiene la API key ni el prompt.
+    """
+    text = f"{type(exc).__name__}: {exc}"
+    body = getattr(exc, "body", None)
+    if isinstance(body, dict):
+        err = body.get("error", body)
+        detail = err.get("message") if isinstance(err, dict) else None
+        kind = err.get("type") if isinstance(err, dict) else None
+        if detail:
+            text += f" [{kind}] {detail}"
+    elif body:
+        text += f" {str(body)[:300]}"
+    return text
+
+
 def _usage_record(model: str, effort: str | None, started: float, usage: Any, stop_reason: str | None) -> dict:
     return {
         "model": model,
@@ -148,7 +166,7 @@ class _MessagesProvider:
         except Exception as exc:  # errores del SDK/AWS: el pipeline sigue en modo determinista
             self.last_call = {"model": model, "effort": effort or "default",
                               "latency_ms": round((time.perf_counter() - started) * 1000)}  # fmt: skip
-            raise ProviderError(f"{type(exc).__name__}: {exc}") from exc
+            raise ProviderError(_describe(exc)) from exc
         self.last_call = _usage_record(model, effort, started, message.usage, message.stop_reason)
         if message.stop_reason == "refusal":
             raise ProviderError("el modelo rechazó la solicitud (stop_reason=refusal)")

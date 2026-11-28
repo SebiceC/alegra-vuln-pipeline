@@ -20,7 +20,7 @@ Esquema: {"pr_title": string, "pr_body": string, "upgrade_from": string, "upgrad
 `upgrade_to` debe ser la versión corregida indicada en los datos; no propongas otra.
 
 ## summary
-Resume en español, en máximo 5 líneas, qué pasa, por qué importa para Alegra y qué hacer.
+Resume en español qué pasa, por qué importa para Alegra y qué hacer. Límite estricto: máximo 600 caracteres en total (unas 4 o 5 frases cortas); si te pasas, la respuesta se descarta.
 Esquema: {"summary_es": string}
 
 ## learn
