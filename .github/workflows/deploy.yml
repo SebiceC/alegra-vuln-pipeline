@@ -22,6 +22,11 @@ concurrency:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    # Un workflow reutilizado no puede pedir más permisos que los que le da quien lo llama.
+    # ci.yml (job de gitleaks) declara pull-requests: read; aquí se le concede, en solo lectura.
+    permissions:
+      contents: read
+      pull-requests: read
 
   deploy:
     name: desplegar avp-app
