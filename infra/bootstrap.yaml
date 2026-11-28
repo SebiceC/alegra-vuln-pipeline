@@ -171,6 +171,30 @@ Resources:
               - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Prefix}-*"
               - !Sub "arn:${AWS::Partition}:states:${AWS::Region}:${AWS::AccountId}:stateMachine:${Prefix}-*"
               - !Sub "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${Prefix}-*"
+          - Sid: Notificaciones
+            Effect: Allow
+            Action: sns:Publish
+            Resource: !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${Prefix}-*"
+          - Sid: TokenDeIssues
+            # Solo secretos con el prefijo del proyecto (avp/github-token).
+            Effect: Allow
+            Action: secretsmanager:GetSecretValue
+            Resource: !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${Prefix}/*"
+          - Sid: MetricasPropias
+            Effect: Allow
+            Action: cloudwatch:PutMetricData
+            Resource: "*"
+            Condition:
+              StringEquals:
+                cloudwatch:namespace: vulnpipe
+          - Sid: LeerAlarmasDesdeSlack
+            # Rol de AWS Chatbot: solo lectura de CloudWatch para mostrar las alarmas en Slack.
+            Effect: Allow
+            Action:
+              - cloudwatch:Describe*
+              - cloudwatch:Get*
+              - cloudwatch:List*
+            Resource: "*"
           - Sid: InvocacionDeModelos
             # Solo la función del agente lo recibe en su política; aquí es el techo.
             Effect: Allow
@@ -311,6 +335,36 @@ Resources:
                   - sqs:UntagQueue
                   - sqs:ListQueueTags
                 Resource: !Sub "arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:${Prefix}-*"
+              - Sid: TemaDeAlertas
+                Effect: Allow
+                Action:
+                  - sns:CreateTopic
+                  - sns:DeleteTopic
+                  - sns:GetTopicAttributes
+                  - sns:SetTopicAttributes
+                  - sns:Subscribe
+                  - sns:Unsubscribe
+                  - sns:GetSubscriptionAttributes
+                  - sns:TagResource
+                  - sns:UntagResource
+                  - sns:ListTagsForResource
+                Resource: !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${Prefix}-*"
+              - Sid: CanalDeSlack
+                # AWS Chatbot no admite permisos por recurso en todas sus acciones de configuración.
+                Effect: Allow
+                Action:
+                  - chatbot:CreateSlackChannelConfiguration
+                  - chatbot:UpdateSlackChannelConfiguration
+                  - chatbot:DeleteSlackChannelConfiguration
+                  - chatbot:DescribeSlackChannelConfigurations
+                  - chatbot:DescribeSlackWorkspaces
+                  - chatbot:TagResource
+                  - chatbot:UntagResource
+                  - chatbot:ListTagsForResource
+                  - chatbot:AssociateToConfiguration
+                  - chatbot:DisassociateFromConfiguration
+                  - chatbot:ListAssociations
+                Resource: "*"
               - Sid: LogsYAlarmas
                 Effect: Allow
                 Action:
@@ -383,6 +437,7 @@ Resources:
                       - states.amazonaws.com
                       - events.amazonaws.com
                       - scheduler.amazonaws.com
+                      - chatbot.amazonaws.com
               - Sid: NoQuitarNiCambiarElBoundary
                 Effect: Deny
                 Action:

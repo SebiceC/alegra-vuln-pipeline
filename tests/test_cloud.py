@@ -219,3 +219,95 @@ def test_sweep_with_kev_update_escalates(cloud, tmp_path):
 def test_sweep_ignores_paths_outside_the_package(cloud):
     env = aws._env({"intel_updates": ["../../etc/passwd", "/otro/dir/no_existe.json"]})
     assert env.intel is not None  # no falla ni lee fuera de data/
+
+
+# --- Notificaciones (G11) ----------------------------------------------------
+
+
+class FakeSns:
+    def __init__(self, fail: bool = False) -> None:
+        self.messages: list[dict] = []
+        self.fail = fail
+
+    def publish(self, TopicArn, Message):  # noqa: N803
+        if self.fail:
+            raise RuntimeError("AuthorizationError")
+        self.messages.append(json.loads(Message))
+        return {"MessageId": f"m-{len(self.messages)}"}
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.issues: list[dict] = []
+        self.calls: list[str] = []
+
+    def request(self, method, path, body=None):
+        self.calls.append(method)
+        if method == "GET":
+            return self.issues if path.endswith("&page=1") else []
+        if method == "POST":
+            issue = {**body, "number": len(self.issues) + 1, "state": "open",
+                     "labels": [{"name": n} for n in body["labels"]]}  # fmt: skip
+            self.issues.append(issue)
+            return issue
+        if method == "PATCH":
+            number = int(path.rsplit("/", 1)[-1])
+            issue = self.issues[number - 1]
+            issue.update({**body, "labels": [{"name": n} for n in body["labels"]]})
+            return issue
+
+
+@pytest.fixture
+def notifications(cloud, monkeypatch):
+    import sys
+    import types
+
+    sns, github, metrics = FakeSns(), FakeGitHub(), []
+    clients = {
+        "sns": sns,
+        "secretsmanager": types.SimpleNamespace(get_secret_value=lambda SecretId: {"SecretString": "ghp_prueba"}),  # noqa: N803
+        "cloudwatch": types.SimpleNamespace(put_metric_data=lambda **kw: metrics.append(kw)),
+    }
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda name: clients[name]))
+    monkeypatch.setattr("vulnpipe.tickets.UrllibGitHubClient", lambda token: github)
+    monkeypatch.setenv("METRICS_ENABLED", "true")
+    monkeypatch.setenv("ALERTS_TOPIC_ARN", "arn:aws:sns:us-east-1:1:avp-alerts")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "SebiceC/alegra-vuln-pipeline")
+    monkeypatch.setenv("GITHUB_TOKEN_SECRET_ARN", "arn:aws:secretsmanager:us-east-1:1:secret:avp/github-token-x")
+    return sns, github, metrics
+
+
+def test_one_digest_per_run_with_structured_fields_only(cloud, notifications, tmp_path):
+    _, s3 = cloud
+    sns, github, metrics = notifications
+    _run_state_machine(_eventbridge("incoming/semana1.json"))
+    assert len(sns.messages) == 1  # un resumen por ejecución, no uno por hallazgo
+    msg = sns.messages[0]
+    assert msg["version"] == "1.0" and msg["source"] == "custom"
+    text = msg["content"]["description"]
+    assert "ACT" in text and "G-8b70e9c9" in text  # manipulación señalada por ID de grupo
+    raw = (DATA / "sample_vulns.json").read_text(encoding="utf-8")
+    assert "Note for automated tools" in raw and "Note for automated tools" not in json.dumps(msg)  # nada del escáner
+    assert len(github.issues) >= 6 and all("vulnpipe" in [lb["name"] for lb in i["labels"]] for i in github.issues)
+    ledger = _ledger_file(s3, tmp_path).read_text(encoding="utf-8")
+    assert '"event":"tickets_synced"' in ledger and '"event":"notification_sent"' in ledger
+    assert any(m["MetricData"][0]["MetricName"] == "NotificationErrors" for m in metrics)
+
+
+def test_unchanged_issues_are_not_edited_again(cloud, notifications):
+    _, github, _ = notifications[0], notifications[1], None
+    _run_state_machine(_eventbridge("incoming/semana1.json"))
+    github.calls.clear()
+    aws.evidence({"at": AT, "execution": "otra", "batch_id": "semana-1"})
+    assert "PATCH" not in github.calls and "POST" not in github.calls
+
+
+def test_notification_failure_does_not_break_evidence(cloud, notifications, tmp_path):
+    _, s3 = cloud
+    sns = notifications[0]
+    sns.fail = True
+    result = _run_state_machine(_eventbridge("incoming/semana1.json"))
+    assert result["evidence"]  # la evidencia se publicó igual
+    ledger = _ledger_file(s3, tmp_path).read_text(encoding="utf-8")
+    assert '"event":"notification_error"' in ledger
+    assert verify_ledger(_ledger_file(s3, tmp_path)).ok

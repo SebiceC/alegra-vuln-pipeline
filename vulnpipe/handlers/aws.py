@@ -90,6 +90,68 @@ def _unwrap(event: dict) -> dict:
     return event
 
 
+def _put_metrics(values: dict[str, int]) -> None:
+    """Métricas propias (namespace vulnpipe) para las alarmas. Si fallan, no tumban el paso.
+
+    Solo con METRICS_ENABLED (lo fija la plantilla): fuera de Lambda no se intenta llamar a AWS.
+    """
+    if os.environ.get("METRICS_ENABLED") != "true":
+        return
+    try:
+        import boto3
+
+        boto3.client("cloudwatch").put_metric_data(
+            Namespace="vulnpipe",
+            MetricData=[{"MetricName": k, "Value": v, "Unit": "Count"} for k, v in values.items()],
+        )
+    except Exception as exc:  # noqa: BLE001 - la métrica es secundaria
+        _log("error", "no se pudo publicar la métrica", error=str(exc))
+
+
+def _github_token(secret_arn: str) -> str:
+    import boto3
+
+    value = boto3.client("secretsmanager").get_secret_value(SecretId=secret_arn)["SecretString"]
+    try:  # acepta el token solo o {"token": "..."}
+        return json.loads(value)["token"]
+    except (ValueError, KeyError, TypeError):
+        return value.strip()
+
+
+def _notify(store: DynamoStore, ledger: Ledger, *, now: datetime, title: str, facts: dict) -> None:
+    """Issues de GitHub (el board) y resumen a SNS → Slack. Un fallo aquí no tumba la evidencia,
+    pero queda en el ledger y en los logs (y la métrica NotificationErrors dispara una alarma)."""
+    from vulnpipe import notify
+    from vulnpipe.tickets import GitHubIssuesSink, UrllibGitHubClient, build_tickets
+
+    states = store.all()
+    repo, secret = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN_SECRET_ARN")
+    board = os.environ.get("BOARD_URL") or (f"https://github.com/{repo}/issues?q=label%3Avulnpipe" if repo else None)
+    failures = 0
+    if repo and secret:
+        try:
+            log = GitHubIssuesSink(UrllibGitHubClient(_github_token(secret)), repo).sync(build_tickets(states))
+            ledger.append("tickets_synced", ts=now, payload={"repo": repo, "changes": log[:50]})
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            ledger.append("notification_error", ts=now, payload={"channel": "github", "error": str(exc)[:300]})
+            _log("error", "no se pudieron sincronizar los issues", error=str(exc))
+    topic = os.environ.get("ALERTS_TOPIC_ARN")
+    if topic:
+        try:
+            import boto3
+
+            message = notify.digest(states, now=now, title=title, facts=facts, board_url=board)
+            message_id = notify.publish(boto3.client("sns"), topic, message)
+            ledger.append("notification_sent", ts=now, payload={"channel": "sns", "message_id": message_id})
+        except Exception as exc:  # noqa: BLE001
+            failures += 1
+            ledger.append("notification_error", ts=now, payload={"channel": "sns", "error": str(exc)[:300]})
+            _log("error", "no se pudo publicar el resumen", error=str(exc))
+    if repo or topic:
+        _put_metrics({"NotificationErrors": failures})
+
+
 # --- pasos de la state machine -----------------------------------------------
 
 
@@ -137,7 +199,9 @@ def agent(event: dict, context: Any = None) -> dict:
         rules = RuleBook(ws.output("rules.json")).active(at.date())
         result = rebuild_result(content, env, store, received_at=at, rules=rules)
         log = run_agent(result, env, store, _ledger(ws, env), provider, at=at)
-    _log("info", "agente terminado", execution=event.get("execution"), suggestions=len(log))
+    errors = sum(1 for line in log if ": ERROR (" in line)
+    _put_metrics({"AiErrors": errors, "AiTasks": len(log)})
+    _log("info", "agente terminado", execution=event.get("execution"), suggestions=len(log), ai_errors=errors)
     return {**event, "ai_log": log[:50]}
 
 
@@ -148,7 +212,12 @@ def evidence(event: dict, context: Any = None) -> dict:
     now = _now(event)
     bucket = os.environ["EVIDENCE_BUCKET"]
     with _exclusive(store, s3, event) as ws:
-        write_outputs(ws, store, _ledger(ws, env), env, now=now)
+        ledger = _ledger(ws, env)
+        facts = {"Lote": event.get("batch_id"), "Cambios de estado": event.get("changes")}
+        if event.get("agent_error"):
+            facts["IA"] = "no disponible en esta ejecución; el pipeline siguió sin IA"
+        _notify(store, ledger, now=now, title=f"vulnpipe · lote {event.get('batch_id') or ''} procesado", facts=facts)
+        write_outputs(ws, store, ledger, env, now=now)
         prefix = f"runs/{event.get('execution') or now.strftime('%Y%m%dT%H%M%S')}"
         keys = upload_outputs(s3, bucket, ws, [*OUTPUT_NAMES, "ledger.jsonl"], prefix)
     _log("info", "evidencia publicada", execution=event.get("execution"), keys=keys)
@@ -170,6 +239,11 @@ def sweep(event: dict, context: Any = None) -> dict:
         events = run_sweep(
             store, policy=env.policy.policy, intel_provider=env.intel, inventory=env.inventory, ledger=ledger, now=now
         )
+        kinds: dict[str, int] = {}
+        for e in events:
+            kinds[e.kind] = kinds.get(e.kind, 0) + 1
+        facts = {"Eventos del barrido": ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())) or "ninguno"}
+        _notify(store, ledger, now=now, title="vulnpipe · barrido diario", facts=facts)
         write_outputs(ws, store, ledger, env, now=now)
         upload_outputs(s3, bucket, ws, OUTPUT_NAMES, f"sweeps/{now:%Y%m%dT%H%M%S}")
     summary = [{"kind": e.kind, "group_id": e.group_id, "detail": e.detail} for e in events]

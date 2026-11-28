@@ -222,6 +222,14 @@ class GitHubIssuesSink:
             payload = {"title": t.title, "body": t.body, "labels": t.labels, "state": t.state}
             issue = existing.get((t.fingerprint, t.kind))
             if issue is not None:
+                current = {
+                    "title": issue.get("title"),
+                    "body": issue.get("body"),
+                    "labels": sorted(lb["name"] if isinstance(lb, dict) else lb for lb in issue.get("labels", [])),
+                    "state": issue.get("state"),
+                }
+                if current == {**payload, "labels": sorted(t.labels)}:
+                    continue  # sin cambios: no se edita (menos llamadas y menos avisos a las personas)
                 self.client.request("PATCH", f"/repos/{self.repo}/issues/{issue['number']}", payload)
                 log.append(f"actualizado #{issue['number']} {t.group_id} ({t.kind}, {t.state})")
             elif t.state == "open":

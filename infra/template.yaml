@@ -17,6 +17,14 @@ Description: >-
 #   Entrada   la Function URL de decisiones exige firma IAM (AuthType AWS_IAM)
 
 Parameters:
+  Stage:
+    Type: String
+    Default: challenge
+    AllowedValues: [challenge, production]
+    Description: >-
+      challenge = reto técnico (riesgos aceptados y documentados: se puede limpiar la cuenta).
+      production = apaga esos riesgos (protección contra borrado, Object Lock COMPLIANCE 365 días,
+      logs 365 días) y exige proveedor de IA bedrock o none (regla ProduccionSinIaSimulada).
   Prefix:
     Type: String
     Default: avp
@@ -45,8 +53,48 @@ Parameters:
     Type: Number
     Default: 30
     AllowedValues: [7, 14, 30, 90]
+    Description: Solo en challenge; en production siempre 365.
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Correo de respaldo para el resumen y las alarmas (vacío = sin correo). Hay que confirmar la suscripción.
+  SlackWorkspaceId:
+    Type: String
+    Default: ""
+    Description: ID del workspace de Slack ya autorizado en AWS Chatbot (vacío = sin Slack).
+  SlackChannelId:
+    Type: String
+    Default: ""
+    Description: ID del canal de Slack de alertas.
+  GitHubRepository:
+    Type: String
+    Default: SebiceC/alegra-vuln-pipeline
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+  GitHubTokenSecretArn:
+    Type: String
+    Default: ""
+    Description: >-
+      ARN del secreto avp/github-token (token fine-grained, solo issues de este repo). Vacío = sin issues.
+  BoardUrl:
+    Type: String
+    Default: ""
+    Description: URL del GitHub Project (board) para el enlace del resumen.
+
+Rules:
+  ProduccionSinIaSimulada:
+    # ADR-004 rev. 1: en producción el modo offline (respuestas escritas a mano) está prohibido.
+    RuleCondition: !Equals [!Ref Stage, production]
+    Assertions:
+      - Assert: !Contains [[bedrock, none], !Ref LlmProvider]
+        AssertDescription: En production el proveedor de IA debe ser bedrock (o none como interruptor de apagado).
 
 Conditions:
+  IsProduction: !Equals [!Ref Stage, production]
+  HasEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  HasSlack: !And
+    - !Not [!Equals [!Ref SlackWorkspaceId, ""]]
+    - !Not [!Equals [!Ref SlackChannelId, ""]]
+  HasGitHubToken: !Not [!Equals [!Ref GitHubTokenSecretArn, ""]]
   UseBedrock: !And
     - !Equals [!Ref LlmProvider, bedrock]
     - !Not [!Equals [!Join ["", !Ref BedrockModelArns], ""]]
@@ -65,6 +113,11 @@ Globals:
         STATE_TABLE: !Ref StateTable
         EVIDENCE_BUCKET: !Ref EvidenceBucket
         LLM_PROVIDER: !Ref LlmProvider
+        ALERTS_TOPIC_ARN: !Ref AlertsTopic
+        GITHUB_REPOSITORY: !Ref GitHubRepository
+        GITHUB_TOKEN_SECRET_ARN: !If [HasGitHubToken, !Ref GitHubTokenSecretArn, ""]
+        BOARD_URL: !Ref BoardUrl
+        METRICS_ENABLED: "true"
     Tags:
       component: vulnpipe
 
@@ -148,8 +201,8 @@ Resources:
         ObjectLockEnabled: Enabled
         Rule:
           DefaultRetention:
-            Mode: GOVERNANCE
-            Days: 1
+            Mode: !If [IsProduction, COMPLIANCE, GOVERNANCE]
+            Days: !If [IsProduction, 365, 1]
       LifecycleConfiguration:
         Rules:
           - Id: expirar-versiones-antiguas
@@ -194,8 +247,8 @@ Resources:
       # agregaría control de acceso por clave; queda como siguiente paso (docs/supuestos.md).
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
-      # Reto técnico: se permite borrar la tabla al limpiar. En producción, true.
-      DeletionProtectionEnabled: false
+      # challenge: se permite borrar la tabla al limpiar; production: protegida.
+      DeletionProtectionEnabled: !If [IsProduction, true, false]
 
   # ===========================================================================
   # Funciones (un rol por función; el boundary es el techo, estas políticas el permiso real)
@@ -267,6 +320,13 @@ Resources:
                 Action: [bedrock:InvokeModel, bedrock-mantle:CreateInference]
                 Resource: !Ref BedrockModelArns
               - !Ref AWS::NoValue
+            - Sid: MetricasPropias
+              Effect: Allow
+              Action: cloudwatch:PutMetricData
+              Resource: "*"
+              Condition:
+                StringEquals:
+                  cloudwatch:namespace: vulnpipe
 
   EvidenceFunction:
     Type: AWS::Serverless::Function
@@ -295,6 +355,24 @@ Resources:
               Resource:
                 - !Sub "${EvidenceBucket.Arn}/runs/*"
                 - !Sub "${EvidenceBucket.Arn}/latest/*"
+            - Sid: MetricasPropias
+              Effect: Allow
+              Action: cloudwatch:PutMetricData
+              Resource: "*"
+              Condition:
+                StringEquals:
+                  cloudwatch:namespace: vulnpipe
+            - Sid: ResumenALasPersonas
+              Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref AlertsTopic
+            - !If
+              - HasGitHubToken
+              - Sid: TokenDeIssues
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref GitHubTokenSecretArn
+              - !Ref AWS::NoValue
             - Sid: Estado
               Effect: Allow
               Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
@@ -327,6 +405,24 @@ Resources:
               Resource:
                 - !Sub "${EvidenceBucket.Arn}/sweeps/*"
                 - !Sub "${EvidenceBucket.Arn}/latest/*"
+            - Sid: MetricasPropias
+              Effect: Allow
+              Action: cloudwatch:PutMetricData
+              Resource: "*"
+              Condition:
+                StringEquals:
+                  cloudwatch:namespace: vulnpipe
+            - Sid: ResumenALasPersonas
+              Effect: Allow
+              Action: sns:Publish
+              Resource: !Ref AlertsTopic
+            - !If
+              - HasGitHubToken
+              - Sid: TokenDeIssues
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref GitHubTokenSecretArn
+              - !Ref AWS::NoValue
             - Sid: Estado
               Effect: Allow
               Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
@@ -372,42 +468,42 @@ Resources:
     UpdateReplacePolicy: Delete
     Properties:
       LogGroupName: !Sub "/aws/lambda/${Prefix}-pipeline"
-      RetentionInDays: !Ref LogRetentionDays
+      RetentionInDays: !If [IsProduction, 365, !Ref LogRetentionDays]
   AgentLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
       LogGroupName: !Sub "/aws/lambda/${Prefix}-agent"
-      RetentionInDays: !Ref LogRetentionDays
+      RetentionInDays: !If [IsProduction, 365, !Ref LogRetentionDays]
   EvidenceLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
       LogGroupName: !Sub "/aws/lambda/${Prefix}-evidence"
-      RetentionInDays: !Ref LogRetentionDays
+      RetentionInDays: !If [IsProduction, 365, !Ref LogRetentionDays]
   SweepLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
       LogGroupName: !Sub "/aws/lambda/${Prefix}-sweep"
-      RetentionInDays: !Ref LogRetentionDays
+      RetentionInDays: !If [IsProduction, 365, !Ref LogRetentionDays]
   DecisionLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
       LogGroupName: !Sub "/aws/lambda/${Prefix}-decision"
-      RetentionInDays: !Ref LogRetentionDays
+      RetentionInDays: !If [IsProduction, 365, !Ref LogRetentionDays]
   StateMachineLogGroup:
     Type: AWS::Logs::LogGroup
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
     Properties:
       LogGroupName: !Sub "/aws/vendedlogs/states/${Prefix}-pipeline-sm"
-      RetentionInDays: !Ref LogRetentionDays
+      RetentionInDays: !If [IsProduction, 365, !Ref LogRetentionDays]
 
   # ===========================================================================
   # Orquestación
@@ -615,6 +711,7 @@ Resources:
       Threshold: 0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
 
   DeadLetterAlarm:
     Type: AWS::CloudWatch::Alarm
@@ -632,6 +729,136 @@ Resources:
       Threshold: 0
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  # Postura aprobada (ADR-004 rev. 1): Bedrock es el único proveedor, no "siempre disponible".
+  # Si la IA deja de funcionar, alguien se entera; el pipeline sigue igual en modo determinista.
+  AgentFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-agent-failed"
+      AlarmDescription: La función del agente falló completa (el Catch siguió sin IA). Revisar logs de avp-agent.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref AgentFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  AiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-ai-errors"
+      AlarmDescription: Llamadas al modelo con error (cuota, caída, rechazo). Ver ai_error en el ledger.
+      Namespace: vulnpipe
+      MetricName: AiErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  NotificationErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-notification-errors"
+      AlarmDescription: No se pudieron crear los issues o publicar el resumen. Ver notification_error en el ledger.
+      Namespace: vulnpipe
+      MetricName: NotificationErrors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertsTopic]
+
+  # ===========================================================================
+  # Notificación a personas (G11): SNS → Slack (AWS Chatbot) y correo
+  # ===========================================================================
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${Prefix}-alerts"
+      DisplayName: vulnpipe
+      # Sin SSE: con la clave administrada aws/sns, CloudWatch no puede publicar las alarmas, y una
+      # CMK exige gestionar KMS. El contenido son conteos e IDs, nunca texto del escáner.
+
+  AlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertsTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AlarmasDeEstaCuenta
+            Effect: Allow
+            Principal:
+              Service: cloudwatch.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertsTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: SoloTLS
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref AlertsTopic
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasEmail
+    Properties:
+      TopicArn: !Ref AlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  ChatbotRole:
+    Type: AWS::IAM::Role
+    Condition: HasSlack
+    Properties:
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Prefix}-workload-boundary"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: chatbot.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: leer-alarmas
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [cloudwatch:Describe*, cloudwatch:Get*, cloudwatch:List*]
+                Resource: "*"
+
+  SlackChannel:
+    Type: AWS::Chatbot::SlackChannelConfiguration
+    Condition: HasSlack
+    Properties:
+      ConfigurationName: !Sub "${Prefix}-alertas"
+      IamRoleArn: !GetAtt ChatbotRole.Arn
+      SlackWorkspaceId: !Ref SlackWorkspaceId
+      SlackChannelId: !Ref SlackChannelId
+      SnsTopicArns: [!Ref AlertsTopic]
+      # Solo notificaciones: desde Slack no se puede ejecutar nada más que lecturas de CloudWatch.
+      GuardrailPolicies: [!Sub "arn:${AWS::Partition}:iam::aws:policy/CloudWatchReadOnlyAccess"]
+      UserRoleRequired: false
+      LoggingLevel: ERROR
 
 Outputs:
   IncomingBucketName:
@@ -649,3 +876,6 @@ Outputs:
     Value: !Ref SweepFunction
   StateTableName:
     Value: !Ref StateTable
+  AlertsTopicArn:
+    Description: Tema SNS del resumen por ejecución y de las alarmas.
+    Value: !Ref AlertsTopic

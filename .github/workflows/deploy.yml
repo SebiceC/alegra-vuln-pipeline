@@ -1,0 +1,88 @@
+# Despliegue de avp-app a AWS. Se dispara SOLO a mano (workflow_dispatch) desde main.
+# Credenciales: OIDC → rol avp-github-deploy (1 hora, solo CloudFormation sobre avp-app).
+# Ningún access key de AWS vive en GitHub. CloudFormation crea los recursos con avp-cfn-exec.
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      llm_provider:
+        description: Proveedor de IA en la nube (bedrock solo cuando la cuenta tenga acceso)
+        type: choice
+        options: [offline, none, bedrock]
+        default: offline
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-avp-app
+  cancel-in-progress: false # nunca cortar un despliegue a la mitad
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: desplegar avp-app
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # El rol de AWS solo acepta tokens de este environment (que solo admite main).
+    environment: aws-challenge
+    permissions:
+      contents: read
+      id-token: write # para pedir el token OIDC; no da acceso al repo
+    env:
+      AWS_REGION: us-east-1
+      STACK: avp-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Ocultar el ID de la cuenta en los logs
+        # Los logs de Actions son públicos si el repo es público: el ID no es secreto, pero no se expone.
+        env:
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          echo "::add-mask::$(echo "$ROLE_ARN" | cut -d ':' -f 5)"
+      - name: Credenciales temporales por OIDC
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: gha-${{ github.run_id }}
+          aws-region: us-east-1
+      - name: Empaquetar (binarios Linux arm64 + verificación de archivos)
+        shell: pwsh
+        run: ./infra/build.ps1
+      - name: Subir artefactos
+        run: >-
+          aws cloudformation package
+          --template-file infra/template.yaml
+          --s3-bucket "${{ vars.AWS_ARTIFACTS_BUCKET }}"
+          --output-template-file build/packaged.yaml
+      - name: Desplegar con el rol de ejecución
+        # Los parámetros no indicados (p. ej. AlertEmail) conservan su valor anterior.
+        run: >-
+          aws cloudformation deploy
+          --template-file build/packaged.yaml
+          --stack-name "$STACK"
+          --role-arn "${{ vars.AWS_CFN_EXEC_ROLE_ARN }}"
+          --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND
+          --no-fail-on-empty-changeset
+          --parameter-overrides
+          Stage=challenge
+          LlmProvider=${{ inputs.llm_provider }}
+          SlackWorkspaceId=${{ vars.SLACK_WORKSPACE_ID }}
+          SlackChannelId=${{ vars.SLACK_CHANNEL_ID }}
+          GitHubTokenSecretArn=${{ vars.ISSUES_TOKEN_SECRET_ARN }}
+          BoardUrl=${{ vars.BOARD_URL }}
+          --tags project=alegra-vuln-pipeline environment=challenge owner=sebastian
+          data-classification=internal personal-data=no managed-by=cloudformation
+          repository=${{ github.repository }} expires-on=2026-12-15
+      - name: Estado del stack
+        run: aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].StackStatus" --output text
