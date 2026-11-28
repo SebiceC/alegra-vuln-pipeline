@@ -370,6 +370,15 @@ Resources:
                   - chatbot:DisassociateFromConfiguration
                   - chatbot:ListAssociations
                 Resource: "*"
+              - Sid: RolVinculadoDeChatbot
+                # La primera configuración de Slack crea el rol vinculado al servicio de Chatbot.
+                # Acotado a ese único rol y a ese único servicio.
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/management.chatbot.amazonaws.com/AWSServiceRoleForAWSChatbot"
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName: management.chatbot.amazonaws.com
               - Sid: LogsYAlarmas
                 Effect: Allow
                 Action:

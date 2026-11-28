@@ -91,3 +91,10 @@ jobs:
           repository=${{ github.repository }} expires-on=2026-12-15
       - name: Estado del stack
         run: aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].StackStatus" --output text
+      - name: Motivo del fallo (eventos de CloudFormation)
+        # Sin esto, un fallo solo dice "exit code 255" y hay que ir a la consola a buscar la causa.
+        if: failure()
+        run: >-
+          aws cloudformation describe-stack-events --stack-name "$STACK" --max-items 40
+          --query "StackEvents[?contains(ResourceStatus,'FAILED')].[Timestamp,LogicalResourceId,ResourceStatusReason]"
+          --output table
