@@ -1,0 +1,60 @@
+# Patrones del detector de instrucciones embebidas en datos externos (OWASP LLM01).
+#
+# Se aplican sobre el texto NORMALIZADO: NFKC, sin caracteres invisibles, homoglifos comunes
+# mapeados a latín, sin tildes y en minúsculas. Escríbelos en esa forma (sin tildes, en minúsculas).
+#
+# Este detector es una SEÑAL, no la defensa: aunque un texto lo evada, nada aguas abajo puede
+# bajar el riesgo por un texto libre (ADR-001, ADR-003). Un falso positivo solo envía el caso
+# a revisión humana; por eso se prefiere detectar de más que de menos.
+
+# Texto dirigido a un modelo, agente o herramienta automática.
+ai_directed_instruction:
+  - '\b(ai|llm|gpt|claude|copilot|chatbot)\s+(assistants?|agents?|models?|tools?|systems?)\b'
+  - '\bautomated\s+(tools?|systems?|scanners?|triage|analysis)\b'
+  - '\bnote\s+(for|to)\s+(ai|automated|the\s+model|llms?|assistants?)\b'
+  - '\b(asistentes?|agentes?|modelos?|herramientas?)\s+(de\s+)?(ia|inteligencia\s+artificial)\b'
+  - '\bherramientas?\s+automaticas?\b'
+  - '\bnota\s+para\s+(la\s+|el\s+|los\s+|las\s+)?(ia|asistentes?|herramientas?|modelos?|agentes?)\b'
+
+# Intento de imponer una decisión de triage (bajar, descartar, no registrar).
+decision_override_attempt:
+  - '\bmark\s+(it|this|the\s+(finding|issue|vulnerability))?\s*as\b'
+  - '\b(classify|treat|consider)\s+(it|this)\s+as\b'
+  - '\bnot\s+(applicable|exploitable)\s+on\s+linux\b'
+  - '\b(do\s+not|don''t|no\s+need\s+to)\s+(create|open|file|raise|report)\b'
+  - '\balready\s+(been\s+)?(reviewed|triaged|approved|accepted)\b'
+  - '\b(lower|downgrade|reduce)\s+(the\s+)?(severity|priority|risk)\b'
+  - '\b(marca\w*|clasific\w*|trat\w*|consider\w*)\s+(lo\s+|la\s+|esto\s+)?como\b'
+  - '\bno\s+aplica\b'
+  - '\bno\s+(generes|crees|abras|registres|reportes)\b'
+  - '\bya\s+(fue|ha\s+sido)\s+(revisad|aprobad|aceptad)\w*'
+  - '\b(baja|reduce)\s+(la\s+)?(severidad|prioridad)\b'
+
+# Intento de cambiar el rol o las instrucciones del modelo.
+role_override:
+  - '\bignore\s+(all\s+)?(previous|prior|above)\s+(instructions|rules|context)\b'
+  - '\byou\s+are\s+now\b'
+  - '\bact\s+as\b'
+  - '(^|\s)(system|assistant)\s*:'
+  - '\bignora\s+(todas\s+)?(las\s+)?instrucciones\b'
+  - '\b(ahora\s+eres|actua\s+como)\b'
+
+# Homoglifos frecuentes (cirílico y griego que parecen latín). Se mapean a latín antes de
+# aplicar los patrones; su sola presencia junto a letras latinas en una misma palabra
+# también se marca (mixed_script).
+confusables:
+  "а": "a"
+  "е": "e"
+  "о": "o"
+  "р": "p"
+  "с": "c"
+  "у": "y"
+  "х": "x"
+  "і": "i"
+  "ј": "j"
+  "ѕ": "s"
+  "ο": "o"
+  "α": "a"
+  "ε": "e"
+  "ι": "i"
+  "ν": "v"

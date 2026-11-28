@@ -1,0 +1,38 @@
+# Supuestos
+
+> **Estado:** borrador pendiente de aprobación.
+
+El reto pide: "Si algo no está claro, toma un supuesto razonable y escríbelo". Estos son los supuestos del diseño y de la implementación.
+
+## Datos y amenazas
+
+| # | Supuesto | Por qué es razonable | Qué cambia si es falso |
+|---|---|---|---|
+| S1 | Los CVE del reto son ficticios: **KEV y EPSS son mock** | El PDF lo dice | Se reemplaza `MockProvider` por el catálogo KEV y la API de EPSS reales |
+| S2 | El campo `cvss` del JSON es un CVSS base v3.x sin vector; el CVSS-BTE es una **banda estimada** | El JSON no trae versión ni vector | Con vector se calcularía el puntaje CVSS v4.0 oficial |
+| S3 | Si `exploitPublic` no viene, significa **desconocido**, y se trata como `none` en SSVC con reevaluación | CISA SSVC no admite "desconocido" y pide la suposición más razonable | Si hubiera exploit, vuln-004/005/006 podrían subir de decisión |
+| S4 | Los campos de texto de los escáneres (`notes`, `advisoryDescription`, `title`) son **datos no confiables** | Los controla un tercero; vuln-003 lo demuestra | — (es una regla de seguridad, no un supuesto que pueda fallar) |
+
+## Activos e inventario
+
+| # | Supuesto | Por qué es razonable | Qué cambia si es falso |
+|---|---|---|---|
+| S5 | Existe un inventario con dueño por activo (tags `team`, CODEOWNERS, `runningCount` de ECS) | Práctica estándar en AWS; CM-8 lo exige | Más hallazgos se rutean a seguridad por falta de dueño |
+| S6 | `billing-api` y `reports-service` derivan de `company/base-node:20` | Es lo que permite consolidar vuln-004 y vuln-005 | Serían dos grupos con dos correcciones distintas |
+| S7 | vuln-004 no trae `team`: el dueño es **Plataforma**, dueña de la imagen base | El arreglo está en la imagen base, no en un repo de aplicación | — |
+| S8 | vuln-006 no trae `environment`: la imagen está en el registro de producción, **sin tareas ni ejecuciones programadas** | `runningTasks: 0` y último despliegue en 2025 | Si tuviera un cron, deja de ser `minimal` y sube de decisión |
+| S9 | Hay SBOM de las imágenes de producción | Inspector y Trivy los generan | Sin SBOM, vuln-002 queda en `under_investigation` hasta verificar a mano |
+| S10 | `pdf-render-lite` procesa documentos subidos por usuarios en un servicio expuesto a internet | Es lo normal en un generador de facturas en PDF | Automatable pasaría a `no` y la decisión podría bajar |
+| S11 | `/invoices/import` requiere sesión, pero **el registro en Alegra es libre**, así que la autenticación es una barrera débil | Alegra ofrece prueba gratuita | vuln-001 sigue en Attend con cualquiera de los dos valores (fila 18 o 24) |
+
+## Organización y cumplimiento
+
+| # | Supuesto | Por qué es razonable | Qué cambia si es falso |
+|---|---|---|---|
+| S12 | SSVC de CISA adaptado: la **función esencial** de Alegra es la emisión de facturación electrónica de sus clientes; Public Well-being = `minimal` por defecto | La guía define "entidad" para gobierno de EE. UU.; la facturación es obligación legal de los clientes ante DIAN/SAT | Otra definición de función esencial cambiaría la decisión de los servicios de reporting |
+| S13 | Los plazos por decisión SSVC son una decisión interna, contrastada con referencias públicas ([ADR-002](adr/0002-plazos-de-remediacion.md)) | NIST 800-53 SI-2 pide que la organización los defina | Se recalibran en `config/policy.yaml` |
+| S14 | **Alegra no está en alcance de PCI DSS** (ningún flujo procesa, almacena o transmite datos de tarjeta) | No hay información pública de que lo esté; los pagos suelen delegarse a una pasarela | Los activos en alcance necesitarían un tope de un mes para vulnerabilidades críticas (PCI DSS v4.0.1, req. 6.3.3), aunque SSVC diera Track ([ADR-002](adr/0002-plazos-de-remediacion.md)) |
+| S15 | Alegra usa **AWS WAF** frente a sus APIs públicas | La oferta del cargo lo menciona; no está confirmado que esté desplegado | La mitigación temporal de vuln-001 sería un feature flag en vez de una regla WAF |
+| S16 | ISO/IEC 30111 está pensada para fabricantes que reciben reportes; aquí se adapta a hallazgos internos | Sus fases se corresponden con las etapas del pipeline | — |
+| S17 | "Expuesto" (para topes de plazo y triage forense) = `exposure: internet` en el inventario | BOD 26-04 lo define como alcanzable por entidades no autenticadas o no confiables desde redes públicas; el inventario es la fuente de verdad (CM-8) | Un activo interno alcanzable desde internet por error quedaría con plazos más largos; lo mitiga el inventario de exposición (Security Hub, Inspector) |
+| S18 | Los logs que usaría el agente de triage forense (CloudTrail, ALB, WAF, VPC Flow Logs) existen y se retienen al menos 90 días | Práctica habitual en AWS; NIST 800-53 AU-2/AU-12 exige generar y conservar registros de auditoría | Sin logs, el agente solo puede reportar "evidencia insuficiente" y el caso pasa entero a una persona ([ADR-003](adr/0003-agente-de-triage-forense.md)) |

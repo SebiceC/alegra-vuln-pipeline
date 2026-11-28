@@ -316,6 +316,21 @@ class CvssBte(BaseModel):
     rationale: list[str]
 
 
+class RiskFacts(BaseModel):
+    """Los cuatro hechos que usan los topes de plazo y el disparador forense.
+
+    Son las mismas variables de CISA BOD 26-04; Automatable y Technical Impact
+    tienen la definición de SSVC, así que salen de `SsvcInputs`.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    kev: bool
+    exposed: bool  # el inventario dice exposure == internet
+    automatable: Automatable
+    technical_impact: TechnicalImpact
+
+
 class SsvcInputs(BaseModel):
     exploitation: Exploitation
     automatable: Automatable
@@ -372,7 +387,9 @@ class Decision(BaseModel):
     autonomy_level: AutonomyLevel
     human_required_reasons: list[str] = Field(default_factory=list)
     manipulation_suspected: bool = False
+    forensic_triage_required: bool = False
     due_dates: dict[str, datetime] = Field(default_factory=dict)
+    deadline_basis: list[str] = Field(default_factory=list)  # qué regla fijó el plazo
     mitigation: str | None = None
     reassessment_triggers: list[str] = Field(default_factory=list)
     rules_applied: list[str] = Field(default_factory=list)

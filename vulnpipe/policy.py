@@ -15,9 +15,52 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from vulnpipe.models import MissionPrevalence, SsvcDecision
+from vulnpipe.models import Automatable, MissionPrevalence, RiskFacts, SsvcDecision, TechnicalImpact
 
 DEFAULT_POLICY_PATH = Path(__file__).resolve().parent.parent / "config" / "policy.yaml"
+
+
+class Condition(BaseModel):
+    """Condición sobre hechos de riesgo. Se cumple si TODOS los campos indicados coinciden.
+
+    Solo admite estos cuatro campos estructurados (los mismos de CISA BOD 26-04);
+    nunca texto libre del escáner.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kev: bool | None = None
+    exposed: bool | None = None
+    automatable: Automatable | None = None
+    technical_impact: TechnicalImpact | None = None
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> Condition:
+        if not self.model_dump(exclude_none=True):
+            raise ValueError("una condición vacía aplicaría a todo; indica al menos un campo")
+        return self
+
+    def matches(self, facts: RiskFacts) -> bool:
+        return all(
+            getattr(facts, name) == value for name, value in self.model_dump(exclude_none=True).items()
+        )
+
+
+class Cap(BaseModel):
+    """Tope de plazo: si la condición se cumple, el plazo no puede superar max_hours."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    when: Condition
+    max_hours: int = Field(gt=0)
+    reference: str = Field(min_length=1)  # de dónde sale el valor (ADR-002)
+
+
+class DeadlineResult(BaseModel):
+    fix_hours: int
+    mitigate_hours: int | None
+    basis: list[str]  # qué fijó el plazo, p. ej. ["ssvc:attend", "cap:expuesto-automatizable-total"]
 
 
 class Deadline(BaseModel):
@@ -63,6 +106,10 @@ class Policy(BaseModel):
     version: int
     sources_allowed: list[str] = Field(min_length=1)
     deadlines: dict[SsvcDecision, Deadline]
+    # Topes sobre el plazo SSVC: el plazo final es el menor que aplique (ADR-002).
+    caps: list[Cap] = Field(default_factory=list)
+    # Cuándo se exige triage forense además de la corrección (ADR-001, ADR-003).
+    forensic_triage_when: list[Condition] = Field(min_length=1)
     escalation: Escalation
     risk_acceptance: RiskAcceptance
     epss_reassess_threshold: float = Field(ge=0, le=1)
@@ -82,7 +129,36 @@ class Policy(BaseModel):
         hours = [self.deadlines[d].fix_hours for d in ordered]
         if hours != sorted(hours, reverse=True):
             raise ValueError("los plazos deben ser más cortos cuanto más urgente es la decisión")
+        # Un tope igual o mayor que el plazo más largo no limitaría nada.
+        longest = self.deadlines[SsvcDecision.TRACK].fix_hours
+        for cap in self.caps:
+            if cap.max_hours >= longest:
+                raise ValueError(f"el tope '{cap.name}' debe ser menor que el plazo de Track")
+        names = [cap.name for cap in self.caps]
+        if len(names) != len(set(names)):
+            raise ValueError("los nombres de los topes deben ser únicos")
         return self
+
+    def deadline_for(self, decision: SsvcDecision, facts: RiskFacts) -> DeadlineResult:
+        """Plazo final: el de la decisión SSVC, limitado por los topes que apliquen.
+
+        Un tope solo puede acortar el plazo, nunca alargarlo.
+        """
+        base = self.deadlines[decision]
+        hours = base.fix_hours
+        basis = [f"ssvc:{decision.value}"]
+        for cap in self.caps:
+            if cap.when.matches(facts) and cap.max_hours < hours:
+                hours = cap.max_hours
+                basis = [f"ssvc:{decision.value}", f"cap:{cap.name}"]
+        mitigate = base.mitigate_hours
+        if mitigate is not None and mitigate > hours:
+            mitigate = hours
+        return DeadlineResult(fix_hours=hours, mitigate_hours=mitigate, basis=basis)
+
+    def requires_forensic_triage(self, facts: RiskFacts) -> bool:
+        """True si hay que buscar indicios de compromiso además de corregir."""
+        return any(condition.matches(facts) for condition in self.forensic_triage_when)
 
 
 class LoadedPolicy(BaseModel):

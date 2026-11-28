@@ -11,7 +11,8 @@ sources_allowed:
   - sast-scanner
   - aws-securityhub
 
-# Plazos por decisión SSVC (NIST 800-53 SI-2). En horas, desde la recepción.
+# Plazos por decisión SSVC (NIST 800-53 SI-2). En horas, desde la primera detección
+# o la inclusión en KEV, lo que ocurra primero.
 deadlines:
   act:
     mitigate_hours: 24
@@ -23,6 +24,24 @@ deadlines:
     fix_hours: 720         # 30 días
   track:
     fix_hours: 2160        # 90 días
+
+# Topes sobre el plazo SSVC. El plazo final es el menor que aplique; un tope nunca alarga.
+# Condiciones posibles: kev, exposed, automatable (yes/no), technical_impact (partial/total).
+# Los valores son de Alegra; la referencia indica en qué se inspiran (docs/adr/0002-plazos-de-remediacion.md).
+caps:
+  - name: kev
+    when: {kev: true}
+    max_hours: 336         # 14 días
+    reference: "CISA BOD 26-04, Tabla 1: ningún CVE en KEV supera 14 días"
+  - name: expuesto-automatizable-total
+    when: {exposed: true, automatable: "yes", technical_impact: total}
+    max_hours: 72          # 3 días
+    reference: "CISA BOD 26-04, Tabla 1, filas 1 y 5: 3 días"
+
+# Cuándo exigir triage forense (buscar indicios de compromiso) además de corregir.
+# Cualquiera de las condiciones lo activa. Ver docs/adr/0003-agente-de-triage-forense.md
+forensic_triage_when:
+  - {kev: true, technical_impact: total}    # CISA BOD 26-04, Tabla 1, filas 1, 3 y 9
 
 escalation:
   attend_reminder_hours: 24
