@@ -1,0 +1,17 @@
+{
+  "generated_at": "2026-11-27T06:00:00Z",
+  "note": "Valores MOCK: los CVE del reto son ficticios. En producción: catálogo CISA KEV y API de FIRST EPSS.",
+  "entries": [
+    { "cve": "CVE-2026-31201", "kev": false, "epss": 0.42 },
+    { "cve": "CVE-2026-29877", "kev": false, "epss": 0.01 },
+    { "cve": "CVE-2026-30412", "kev": false, "epss": 0.18 },
+    { "cve": "CVE-2026-28150", "kev": false, "epss": 0.03 },
+    { "cve": "CVE-2026-26019", "kev": false, "epss": 0.02 },
+    { "cve": "CVE-2026-90001", "kev": true, "epss": 0.61, "kev_date_added": "2026-11-20" },
+    { "cve": "CVE-2026-33333", "kev": false, "epss": 0.05 },
+    { "cve": "CVE-2026-34444", "kev": false, "epss": 0.02 },
+    { "cve": "CVE-2026-35555", "kev": false, "epss": 0.04 },
+    { "cve": "CVE-2026-36666", "kev": false, "epss": 0.01 },
+    { "cve": "CVE-2026-37777", "kev": false, "epss": 0.06 }
+  ]
+}

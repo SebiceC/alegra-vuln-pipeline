@@ -1,0 +1,13 @@
+line-length = 110
+target-version = "py312"
+# data/repos contiene fixtures ficticios que se analizan, no código del proyecto.
+extend-exclude = ["data"]
+
+[lint]
+# E/F/W: errores y estilo básicos · I: orden de imports · B: bugs comunes
+# S: reglas de seguridad (bandit) · UP: sintaxis moderna
+select = ["E", "F", "W", "I", "B", "S", "UP"]
+
+[lint.per-file-ignores]
+# En los tests, assert es la herramienta correcta.
+"tests/**" = ["S101"]

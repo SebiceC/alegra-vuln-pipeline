@@ -1,0 +1,62 @@
+# Política de tratamiento de vulnerabilidades.
+# Valores internos de Alegra (ningún estándar los fija). Cambiarlos no requiere tocar código;
+# cada ejecución registra el hash de este archivo en el ledger (NIST 800-53 AU-12).
+version: 1
+
+# Fuentes autorizadas (control de hallazgos falsificados, AC-6). Lo demás se rechaza y se registra.
+sources_allowed:
+  - dependency-scanner
+  - container-scanner
+  - host-scanner
+  - sast-scanner
+  - aws-securityhub
+
+# Plazos por decisión SSVC (NIST 800-53 SI-2). En horas, desde la recepción.
+deadlines:
+  act:
+    mitigate_hours: 24
+    fix_hours: 72
+  attend:
+    mitigate_hours: 48     # aplica si el activo está expuesto a internet
+    fix_hours: 168         # 7 días
+  track*:
+    fix_hours: 720         # 30 días
+  track:
+    fix_hours: 2160        # 90 días
+
+escalation:
+  attend_reminder_hours: 24
+  attend_escalate_hours: 48
+  act_escalate_hours: 4
+  escalate_to: cloud-lead
+
+risk_acceptance:
+  max_days: 90
+
+# Un cambio de EPSS por encima de este umbral dispara reevaluación.
+epss_reassess_threshold: 0.10
+
+# SSVC Mission Prevalence (adaptación): la función esencial es la facturación electrónica.
+mission_by_function:
+  billing: essential
+  invoicing: essential
+  reporting: support
+  batch: support
+  marketing: minimal
+
+# Dueño por carril cuando el arreglo no está en el repo de la aplicación.
+lane_owner:
+  os-container: platform
+  os-host: platform
+
+# Hallazgos sin dueño en el inventario.
+default_owner: security
+
+heartbeat:
+  max_silence_hours: 48
+
+ai:
+  provider: offline
+  max_calls_per_run: 20
+  max_tokens: 2000
+  only_for: [attend, act, manipulation]

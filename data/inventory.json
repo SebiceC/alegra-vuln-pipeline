@@ -1,0 +1,96 @@
+{
+  "generated_at": "2026-11-27T06:00:00Z",
+  "note": "Inventario FICTICIO de activos (NIST 800-53 CM-8). En producción saldría de tags de AWS, CODEOWNERS, ECS y SBOM de ECR.",
+  "assets": [
+    {
+      "id": "billing-api",
+      "kind": "service",
+      "owner": "billing",
+      "function": "billing",
+      "exposure": "internet",
+      "repo": "billing-api",
+      "image": "billing-api",
+      "deployed_image": "billing-api:2026.10.2",
+      "base_image": "company/base-node:20",
+      "os": "debian-12",
+      "auth_required": true,
+      "self_signup": true,
+      "sbom": ["express@4.21.0", "xml-fastparse@4.2.1", "jwt-lite@2.0.1", "pg@8.13.0"],
+      "running_tasks": 24
+    },
+    {
+      "id": "reports-service",
+      "kind": "service",
+      "owner": "reporting",
+      "function": "reporting",
+      "exposure": "internal",
+      "repo": "reports-service",
+      "image": "reports-service",
+      "deployed_image": "reports-service:2026.11.1",
+      "base_image": "company/base-node:20",
+      "os": "debian-12",
+      "auth_required": true,
+      "self_signup": false,
+      "sbom": ["express@4.21.0", "date-fns@3.6.0", "pdfkit@0.15.0"],
+      "running_tasks": 8
+    },
+    {
+      "id": "invoice-pdf-generator",
+      "kind": "service",
+      "owner": "invoicing",
+      "function": "invoicing",
+      "exposure": "internet",
+      "repo": "invoice-pdf-generator",
+      "image": "invoice-pdf-generator",
+      "deployed_image": "invoice-pdf-generator:2026.11.3",
+      "base_image": "company/base-python:3.12",
+      "os": "debian-12",
+      "auth_required": true,
+      "self_signup": true,
+      "sbom": ["fastapi@0.115.0", "pdf-render-lite@2.3.0", "csv-stream-parser@0.9.1"],
+      "running_tasks": 16
+    },
+    {
+      "id": "company/base-node:20",
+      "kind": "base_image",
+      "owner": "platform",
+      "image": "company/base-node:20",
+      "os": "debian-12",
+      "children": ["billing-api", "reports-service"],
+      "children_count": 38,
+      "running_tasks": 112
+    },
+    {
+      "id": "company/base-python:3.12",
+      "kind": "base_image",
+      "owner": "platform",
+      "image": "company/base-python:3.12",
+      "os": "debian-12",
+      "children": ["invoice-pdf-generator"],
+      "children_count": 9,
+      "running_tasks": 31
+    },
+    {
+      "id": "legacy-reports-worker:1.4",
+      "kind": "image",
+      "owner": "reporting",
+      "function": "reporting",
+      "exposure": "none",
+      "image": "legacy-reports-worker:1.4",
+      "os": "debian-11",
+      "running_tasks": 0,
+      "scheduled": false,
+      "last_deployed": "2025-03-02"
+    },
+    {
+      "id": "ec2-batch-fleet",
+      "kind": "host_group",
+      "owner": "platform",
+      "function": "batch",
+      "exposure": "internal",
+      "os": "amazon-linux-2023",
+      "ami": "ami-0example-al2023-2026-10",
+      "instances": 12
+    }
+  ]
+}

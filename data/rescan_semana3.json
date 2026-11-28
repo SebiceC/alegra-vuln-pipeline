@@ -1,0 +1,34 @@
+{
+  "batch_id": "semana-3",
+  "scanned_at": "2026-12-11T08:00:00Z",
+  "scope": {
+    "repos": ["billing-api"],
+    "images": [],
+    "host_groups": []
+  },
+  "findings": [
+    {
+      "id": "w3-001",
+      "source": "dependency-scanner",
+      "category": "code",
+      "cve": "CVE-2026-31201",
+      "cvss": 9.8,
+      "title": "Remote code execution in xml-fastparse",
+      "package": { "name": "xml-fastparse", "ecosystem": "npm", "version": "4.2.1", "fixedVersion": "4.2.3" },
+      "exploitPublic": true,
+      "asset": { "repo": "billing-api", "environment": "production", "internetFacing": true, "team": "billing" },
+      "notes": "Lockfile reverted to 4.2.1 in a merge"
+    },
+    {
+      "id": "w3-007",
+      "source": "sast-scanner",
+      "category": "code",
+      "cwe": "CWE-89",
+      "cvss": 8.6,
+      "title": "SQL injection in invoice search query",
+      "location": { "file": "src/routes/invoices.js", "line": 31 },
+      "exploitPublic": false,
+      "asset": { "repo": "billing-api", "environment": "production", "internetFacing": true, "team": "billing" }
+    }
+  ]
+}

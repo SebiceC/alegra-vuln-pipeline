@@ -1,0 +1,4 @@
+# FIXTURE FICTICIO para vulnpipe
+fastapi==0.115.0
+pdf-render-lite==2.3.0
+csv-stream-parser==0.9.1

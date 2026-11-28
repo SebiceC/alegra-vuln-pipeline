@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vulnpipe"
+version = "0.1.0"
+description = "Pipeline de tratamiento de vulnerabilidades: KEV, EPSS, CVSS-BTE, SSVC y OpenVEX, con IA que sugiere y código que decide."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "pydantic>=2.9,<3",
+    "pyyaml>=6.0,<7",
+]
+
+[project.optional-dependencies]
+ai = [
+    "boto3>=1.35",
+    "anthropic>=0.40",
+]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "cfn-lint>=1.20",
+]
+
+[project.scripts]
+vulnpipe = "vulnpipe.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["vulnpipe*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["vulnpipe"]
+omit = ["vulnpipe/handlers/*"]

@@ -31,3 +31,8 @@ Thumbs.db
 
 # Preparación personal: nunca se publica
 GUIA_RETO.md
+
+# Cobertura
+.coverage
+coverage.xml
+htmlcov/

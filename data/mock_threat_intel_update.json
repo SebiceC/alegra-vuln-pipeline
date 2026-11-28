@@ -1,0 +1,7 @@
+{
+  "generated_at": "2026-12-05T06:00:00Z",
+  "note": "Actualización MOCK usada por `vulnpipe sweep`: el CVE de vuln-003 entra al catálogo KEV y su EPSS sube.",
+  "entries": [
+    { "cve": "CVE-2026-30412", "kev": true, "epss": 0.67, "kev_date_added": "2026-12-05" }
+  ]
+}

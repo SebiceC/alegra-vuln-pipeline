@@ -1,0 +1,105 @@
+{
+  "_note": "Hallazgos FICTICIOS con la estructura real del AWS Security Finding Format (ASFF), como los exporta Security Hub para Amazon Inspector. La cuenta 123456789012 es la cuenta de ejemplo de la documentación de AWS.",
+  "Findings": [
+    {
+      "SchemaVersion": "2018-10-08",
+      "Id": "arn:aws:inspector2:us-east-1:123456789012:finding/0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "ProductArn": "arn:aws:securityhub:us-east-1::product/aws/inspector",
+      "ProductName": "Inspector",
+      "GeneratorId": "AWSInspector",
+      "AwsAccountId": "123456789012",
+      "Types": ["Software and Configuration Checks/Vulnerabilities/CVE"],
+      "CreatedAt": "2026-11-27T07:12:00Z",
+      "UpdatedAt": "2026-11-27T07:12:00Z",
+      "Severity": { "Label": "HIGH", "Normalized": 70 },
+      "Title": "CVE-2026-28150 - openssl",
+      "Description": "Denial of service in OpenSSL when processing crafted TLS records.",
+      "Resources": [
+        {
+          "Type": "AwsEcrContainerImage",
+          "Id": "arn:aws:ecr:us-east-1:123456789012:repository/company/base-node/sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "Region": "us-east-1",
+          "Details": {
+            "AwsEcrContainerImage": {
+              "RepositoryName": "company/base-node",
+              "ImageDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "ImageTags": ["20"]
+            }
+          }
+        }
+      ],
+      "Vulnerabilities": [
+        {
+          "Id": "CVE-2026-28150",
+          "VulnerablePackages": [
+            {
+              "Name": "openssl",
+              "Version": "3.0.15",
+              "Release": "1",
+              "Architecture": "X86_64",
+              "PackageManager": "OS",
+              "FixedInVersion": "3.0.17-1",
+              "Remediation": "apt-get update && apt-get install -y openssl"
+            }
+          ],
+          "Cvss": [{ "Version": "3.1", "BaseScore": 7.5, "BaseVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H" }],
+          "Vendor": { "Name": "DEBIAN_CVE", "VendorSeverity": "HIGH" },
+          "ExploitAvailable": "NO",
+          "FixAvailable": "YES"
+        }
+      ],
+      "RecordState": "ACTIVE",
+      "Workflow": { "Status": "NEW" }
+    },
+    {
+      "SchemaVersion": "2018-10-08",
+      "Id": "arn:aws:inspector2:us-east-1:123456789012:finding/9f8e7d6c5b4a39281706f5e4d3c2b1a0",
+      "ProductArn": "arn:aws:securityhub:us-east-1::product/aws/inspector",
+      "ProductName": "Inspector",
+      "GeneratorId": "AWSInspector",
+      "AwsAccountId": "123456789012",
+      "Types": ["Software and Configuration Checks/Vulnerabilities/CVE"],
+      "CreatedAt": "2026-11-27T07:15:00Z",
+      "UpdatedAt": "2026-11-27T07:15:00Z",
+      "Severity": { "Label": "MEDIUM", "Normalized": 50 },
+      "Title": "CVE-2026-37777 - zlib",
+      "Description": "Out-of-bounds read in zlib inflate with crafted input.",
+      "Resources": [
+        {
+          "Type": "AwsEcrContainerImage",
+          "Id": "arn:aws:ecr:us-east-1:123456789012:repository/company/base-python/sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "Region": "us-east-1",
+          "Details": {
+            "AwsEcrContainerImage": {
+              "RepositoryName": "company/base-python",
+              "ImageDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+              "ImageTags": ["3.12"]
+            }
+          }
+        }
+      ],
+      "Vulnerabilities": [
+        {
+          "Id": "CVE-2026-37777",
+          "VulnerablePackages": [
+            {
+              "Name": "zlib1g",
+              "Version": "1.2.13",
+              "Release": "dfsg-1",
+              "Architecture": "X86_64",
+              "PackageManager": "OS",
+              "FixedInVersion": "1:1.2.13.dfsg-1+deb12u2",
+              "Remediation": "apt-get update && apt-get install -y zlib1g"
+            }
+          ],
+          "Cvss": [{ "Version": "3.1", "BaseScore": 6.5, "BaseVector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N" }],
+          "Vendor": { "Name": "DEBIAN_CVE", "VendorSeverity": "MEDIUM" },
+          "ExploitAvailable": "NO",
+          "FixAvailable": "YES"
+        }
+      ],
+      "RecordState": "ACTIVE",
+      "Workflow": { "Status": "NEW" }
+    }
+  ]
+}
