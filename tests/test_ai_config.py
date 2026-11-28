@@ -1,0 +1,96 @@
+"""ADR-004: modelo y esfuerzo por tarea, uso de tokens y latencia en el ledger."""
+
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from vulnpipe.agent.providers import BedrockProvider, ProviderError, RoutedProvider, _MessagesProvider
+from vulnpipe.policy import AiPolicy, ModelChoice, load_policy
+
+
+def _ai(**kw):
+    return AiPolicy(max_calls_per_run=5, max_tokens=100, only_for=["act"], **kw)
+
+
+def test_policy_default_is_sonnet_medium():
+    ai = load_policy().policy.ai
+    assert ai.choice_for("summary") == ModelChoice(model="claude-sonnet-5-5", effort="medium")
+
+
+def test_choice_precedence_override_over_per_task_over_default():
+    ai = _ai(model="claude-sonnet-5-5", effort="medium",
+             per_task={"summary": ModelChoice(model="claude-haiku-5-5", effort="low")})  # fmt: skip
+    assert ai.choice_for("summary") == ModelChoice(model="claude-haiku-5-5", effort="low")
+    assert ai.choice_for("reachability") == ModelChoice(model="claude-sonnet-5-5", effort="medium")
+    # El override de la CLI gana; lo que no fija se hereda.
+    over = ModelChoice(effort="high")
+    assert ai.choice_for("summary", over) == ModelChoice(model="claude-haiku-5-5", effort="high")
+
+
+def test_policy_rejects_unknown_task_and_effort():
+    with pytest.raises(ValidationError):
+        _ai(per_task={"triage": ModelChoice(model="x")})
+    with pytest.raises(ValidationError):
+        _ai(effort="extreme")
+
+
+def test_bedrock_ids():
+    assert BedrockProvider.bedrock_id("claude-sonnet-5-5") == "anthropic.claude-sonnet-5-5"
+    assert BedrockProvider.bedrock_id("claude-fable-5-2") == "us.anthropic.claude-fable-5-2"
+    assert BedrockProvider.bedrock_id("global.anthropic.claude-opus-5-5") == "global.anthropic.claude-opus-5-5"
+
+
+class _FakeClient:
+    def __init__(self, stop_reason="end_turn", fail=False):
+        self.calls, self.stop_reason, self.fail = [], stop_reason, fail
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail:
+            raise RuntimeError("AccessDeniedException")
+        usage = SimpleNamespace(input_tokens=812, output_tokens=640, cache_read_input_tokens=0)
+        return SimpleNamespace(usage=usage, stop_reason=self.stop_reason,
+                               content=[SimpleNamespace(type="text", text='{"summary_es": "ok"}')])  # fmt: skip
+
+
+class _Fake(_MessagesProvider):
+    name = "fake"
+
+    def __init__(self, client):
+        super().__init__("claude-sonnet-5-5")
+        self.client = client
+
+    def _client_for(self, model):
+        return self.client
+
+
+def test_effort_is_sent_and_usage_recorded_without_temperature():
+    client = _Fake(_FakeClient())
+    routed = RoutedProvider(client, _ai(model="claude-sonnet-5-5", effort="medium"))
+    out = routed.complete(task="summary", key="k", system="s", user="u", max_tokens=100)
+    assert out == {"summary_es": "ok"}
+    sent = client.client.calls[0]
+    assert sent["output_config"] == {"effort": "medium"}
+    assert "temperature" not in sent
+    usage = routed.last_call
+    assert (usage["input_tokens"], usage["output_tokens"], usage["effort"]) == (812, 640, "medium")
+    assert usage["latency_ms"] >= 0
+    assert routed.label == "fake:claude-sonnet-5-5"
+
+
+def test_no_effort_means_model_default():
+    client = _Fake(_FakeClient())
+    client.complete(task="summary", key="k", system="s", user="u", max_tokens=100)
+    assert "output_config" not in client.client.calls[0]
+    assert client.last_call["effort"] == "default"
+
+
+def test_refusal_and_sdk_errors_become_provider_errors():
+    with pytest.raises(ProviderError, match="refusal"):
+        _Fake(_FakeClient(stop_reason="refusal")).complete(task="t", key="k", system="", user="", max_tokens=1)
+    failing = _Fake(_FakeClient(fail=True))
+    with pytest.raises(ProviderError, match="AccessDenied"):
+        failing.complete(task="t", key="k", system="", user="", max_tokens=1)
+    assert "latency_ms" in failing.last_call

@@ -11,13 +11,20 @@ import json
 from datetime import datetime, timedelta
 
 from vulnpipe.agent.prompts import Prompts
-from vulnpipe.agent.providers import DATA_DIR, BudgetedProvider, BudgetExceeded, LLMProvider, ProviderError
+from vulnpipe.agent.providers import (
+    DATA_DIR,
+    BudgetedProvider,
+    BudgetExceeded,
+    LLMProvider,
+    ProviderError,
+    RoutedProvider,
+)
 from vulnpipe.agent.tasks import AgentInputs, run_task
 from vulnpipe.dedupe import group_findings
 from vulnpipe.ledger import Ledger
 from vulnpipe.models import Automatable, AutonomyLevel, FindingGroup, GroupState, PublicWellbeing, RiskFacts
 from vulnpipe.pipeline import Env, RunResult
-from vulnpipe.policy import Policy
+from vulnpipe.policy import ModelChoice, Policy
 from vulnpipe.standards import ssvc_cisa
 from vulnpipe.state import StateStore
 
@@ -99,11 +106,18 @@ def apply_effects(state: GroupState, effects: list[str], policy: Policy) -> tupl
 
 
 def run_agent(
-    result: RunResult, env: Env, store: StateStore, ledger: Ledger, provider: LLMProvider, *, at: datetime
+    result: RunResult,
+    env: Env,
+    store: StateStore,
+    ledger: Ledger,
+    provider: LLMProvider,
+    *,
+    at: datetime,
+    override: ModelChoice | None = None,
 ) -> list[str]:
     policy = env.policy.policy
     prompts = Prompts()
-    budget = BudgetedProvider(provider, policy.ai.max_calls_per_run)
+    routed = RoutedProvider(BudgetedProvider(provider, policy.ai.max_calls_per_run), policy.ai, override)
     registry = json.loads((DATA_DIR / "registry" / "versions.json").read_text(encoding="utf-8"))
     groups = {g.group_id: g for g in group_findings(result.ingest.findings, env.inventory)}
     log: list[str] = []
@@ -122,14 +136,19 @@ def run_agent(
             if analysis.get(name, {}).get("prompt_version") == prompts.version:
                 continue  # ya analizado con este prompt: no se vuelve a gastar
             try:
-                tr = run_task(name, inputs, budget, prompts, decision.finding_ids[0], policy.ai.max_tokens)
+                tr = run_task(name, inputs, routed, prompts, decision.finding_ids[0], policy.ai.max_tokens)
             except BudgetExceeded as exc:
                 ledger.append("ai_budget_exceeded", ts=at, actor="ai", payload={"detail": str(exc)})
                 store.put(state.model_copy(update={"ai_analysis": analysis}))
                 return [*log, f"presupuesto agotado ({exc}); el resto sigue sin IA"]
             except ProviderError as exc:
                 ledger.append(
-                    "ai_error", ts=at, actor="ai", group_id=state.group_id, payload={"task": name, "error": str(exc)}
+                    "ai_error",
+                    ts=at,
+                    actor="ai",
+                    group_id=state.group_id,
+                    payload={"task": name, "error": str(exc), "usage": routed.last_call},
+                    model_id=routed.label,
                 )
                 continue
             ledger.append(
@@ -137,9 +156,15 @@ def run_agent(
                 ts=at,
                 actor="ai",
                 group_id=state.group_id,
-                payload={"task": name, "output": tr.output, "effects": tr.effects, "reason": tr.reason},
+                payload={
+                    "task": name,
+                    "output": tr.output,
+                    "effects": tr.effects,
+                    "reason": tr.reason,
+                    "usage": routed.last_call,  # tokens, latencia, modelo y esfuerzo (ADR-004)
+                },
                 prompt_version=prompts.version,
-                model_id=f"{provider.name}:{provider.model_id}",
+                model_id=routed.label,
             )
             if not tr.accepted:
                 log.append(f"{state.group_id} {name}: DESCARTADA ({tr.reason})")
@@ -148,7 +173,8 @@ def run_agent(
                 "output": tr.output,
                 "effects": tr.effects,
                 "provider": provider.name,
-                "model_id": provider.model_id,
+                "model_id": routed.last_call.get("model") or provider.model_id,
+                "effort": routed.last_call.get("effort"),
                 "prompt_version": prompts.version,
             }
             state, notes = apply_effects(state, tr.effects, policy)

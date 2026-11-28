@@ -2,10 +2,17 @@
 
 - `OfflineProvider`: respuestas grabadas (data/ai/offline_responses.json). Permite correr y probar
   todo sin credenciales; cada respuesta está marcada con su origen.
-- `BedrockProvider`: producción en AWS (los datos no salen de la cuenta).
+- `BedrockProvider`: producción en AWS (los datos no salen de la cuenta). Usa el cliente del SDK
+  de Anthropic para Bedrock (API Messages), que acepta `output_config.effort` (ADR-004):
+  * `AnthropicBedrockMantle` (endpoint bedrock-mantle) para Haiku/Sonnet/Opus 5.5;
+  * `AnthropicBedrock` (endpoint bedrock-runtime) para Fable 5.2 y Mythos 5.2, que según la
+    documentación de Anthropic solo se sirven por bedrock-runtime.
 - `AnthropicProvider`: alternativa para desarrollo local.
 - `BudgetedProvider`: tope de llamadas por ejecución (NIST AI 600-1: costo y avalancha). Al
   superarlo, el pipeline sigue en modo determinista: nada depende de que el modelo responda.
+
+Cada proveedor deja en `last_call` el modelo, el esfuerzo, los tokens y la latencia de la última
+llamada; el agente lo copia al ledger (prerrequisito 1 del ADR-004: sin esto no se mide el costo).
 """
 
 from __future__ import annotations
@@ -13,10 +20,14 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Protocol
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+
+# Modelos que Anthropic documenta solo en bedrock-runtime (no en bedrock-mantle).
+RUNTIME_ONLY_MARKERS = ("fable-5-2", "mythos-5-2")
 
 
 class ProviderError(RuntimeError):
@@ -30,8 +41,19 @@ class BudgetExceeded(ProviderError):
 class LLMProvider(Protocol):
     name: str
     model_id: str
+    last_call: dict[str, Any]
 
-    def complete(self, *, task: str, key: str, system: str, user: str, max_tokens: int) -> dict[str, Any]: ...
+    def complete(
+        self,
+        *,
+        task: str,
+        key: str,
+        system: str,
+        user: str,
+        max_tokens: int,
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> dict[str, Any]: ...
 
 
 def parse_json(text: str) -> dict[str, Any]:
@@ -45,6 +67,18 @@ def parse_json(text: str) -> dict[str, Any]:
         raise ProviderError(f"JSON inválido en la respuesta: {exc}") from exc
 
 
+def _usage_record(model: str, effort: str | None, started: float, usage: Any, stop_reason: str | None) -> dict:
+    return {
+        "model": model,
+        "effort": effort or "default",
+        "input_tokens": getattr(usage, "input_tokens", None),
+        "output_tokens": getattr(usage, "output_tokens", None),
+        "cache_read_input_tokens": getattr(usage, "cache_read_input_tokens", None),
+        "latency_ms": round((time.perf_counter() - started) * 1000),
+        "stop_reason": stop_reason,
+    }
+
+
 class OfflineProvider:
     name = "offline"
 
@@ -52,55 +86,117 @@ class OfflineProvider:
         raw = json.loads(path.read_text(encoding="utf-8"))
         self.model_id = raw.get("_model_id", "offline")
         self._responses: dict[str, Any] = raw["responses"]
+        self.last_call: dict[str, Any] = {}
 
-    def complete(self, *, task: str, key: str, system: str, user: str, max_tokens: int) -> dict[str, Any]:
+    def complete(
+        self,
+        *,
+        task: str,
+        key: str,
+        system: str,
+        user: str,
+        max_tokens: int,
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> dict[str, Any]:
+        # Respuestas grabadas: no hay tokens ni latencia reales que medir.
+        self.last_call = {"model": self.model_id, "effort": None, "input_tokens": None, "output_tokens": None}
         response = self._responses.get(f"{task}:{key}")
         if response is None:
             raise ProviderError(f"sin respuesta grabada para {task}:{key}")
         return dict(response)
 
 
-class BedrockProvider:
+class _MessagesProvider:
+    """Base común para clientes con la API Messages del SDK de Anthropic."""
+
+    name = "messages"
+
+    def __init__(self, model_id: str) -> None:
+        self.model_id = model_id
+        self.last_call: dict[str, Any] = {}
+
+    def _client_for(self, model: str) -> Any:  # pragma: no cover - lo implementa cada proveedor
+        raise NotImplementedError
+
+    def complete(
+        self,
+        *,
+        task: str,
+        key: str,
+        system: str,
+        user: str,
+        max_tokens: int,
+        model: str | None = None,
+        effort: str | None = None,
+    ) -> dict[str, Any]:
+        model = model or self.model_id
+        if not model:
+            raise ProviderError(f"{self.name}: sin modelo configurado (policy.ai.model o variable de entorno)")
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+        }
+        # Sin temperature: los modelos 5.x rechazan valores de muestreo no predeterminados (400).
+        if effort:
+            kwargs["output_config"] = {"effort": effort}
+        started = time.perf_counter()
+        try:
+            message = self._client_for(model).messages.create(**kwargs)
+        except Exception as exc:  # errores del SDK/AWS: el pipeline sigue en modo determinista
+            self.last_call = {"model": model, "effort": effort or "default",
+                              "latency_ms": round((time.perf_counter() - started) * 1000)}  # fmt: skip
+            raise ProviderError(f"{type(exc).__name__}: {exc}") from exc
+        self.last_call = _usage_record(model, effort, started, message.usage, message.stop_reason)
+        if message.stop_reason == "refusal":
+            raise ProviderError("el modelo rechazó la solicitud (stop_reason=refusal)")
+        text = "".join(block.text for block in message.content if getattr(block, "type", "") == "text")
+        return parse_json(text)
+
+
+class BedrockProvider(_MessagesProvider):
     name = "bedrock"
 
     def __init__(self, model_id: str | None = None, region: str | None = None) -> None:
-        import boto3  # dependencia opcional: pip install -e .[ai]
+        from anthropic import AnthropicBedrock, AnthropicBedrockMantle  # pip install -e .[ai]
 
-        self.model_id = model_id or os.environ.get("BEDROCK_MODEL_ID") or ""
-        if not self.model_id:
-            raise ProviderError("falta BEDROCK_MODEL_ID")
-        self._client = boto3.client("bedrock-runtime", region_name=region or os.environ.get("AWS_REGION", "us-east-1"))
+        super().__init__(model_id or os.environ.get("BEDROCK_MODEL_ID") or "")
+        region = region or os.environ.get("AWS_REGION", "us-east-1")
+        profile = os.environ.get("AWS_PROFILE")
+        self._mantle = AnthropicBedrockMantle(aws_region=region, aws_profile=profile)
+        self._runtime = AnthropicBedrock(aws_region=region, aws_profile=profile)
 
-    def complete(self, *, task: str, key: str, system: str, user: str, max_tokens: int) -> dict[str, Any]:
-        response = self._client.converse(
-            modelId=self.model_id,
-            system=[{"text": system}],
-            messages=[{"role": "user", "content": [{"text": user}]}],
-            # Sin temperature: Haiku/Sonnet/Opus 5.5 rechazan valores de muestreo no predeterminados (400).
-            inferenceConfig={"maxTokens": max_tokens},
-        )
-        text = "".join(part.get("text", "") for part in response["output"]["message"]["content"])
-        return parse_json(text)
+    @staticmethod
+    def bedrock_id(model: str) -> str:
+        """`claude-sonnet-5-5` → `anthropic.claude-sonnet-5-5` (mantle) o `us.anthropic.…` (runtime).
+
+        La política guarda el nombre canónico del modelo; un ID que ya trae prefijo se respeta.
+        """
+        if "." in model:
+            return model
+        return f"us.anthropic.{model}" if any(m in model for m in RUNTIME_ONLY_MARKERS) else f"anthropic.{model}"
+
+    def complete(self, *, model: str | None = None, **kwargs: Any) -> dict[str, Any]:
+        return super().complete(model=self.bedrock_id(model or self.model_id) if (model or self.model_id) else None,
+                                **kwargs)  # fmt: skip
+
+    def _client_for(self, model: str) -> Any:
+        return self._runtime if any(m in model for m in RUNTIME_ONLY_MARKERS) else self._mantle
 
 
-class AnthropicProvider:
+class AnthropicProvider(_MessagesProvider):
     name = "anthropic"
 
     def __init__(self, model_id: str | None = None) -> None:
-        import anthropic  # dependencia opcional: pip install -e .[ai]
+        import anthropic  # pip install -e .[ai]
 
-        self.model_id = model_id or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+        super().__init__(model_id or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"))
         self._client = anthropic.Anthropic()  # lee ANTHROPIC_API_KEY del entorno
 
-    def complete(self, *, task: str, key: str, system: str, user: str, max_tokens: int) -> dict[str, Any]:
-        message = self._client.messages.create(
-            model=self.model_id,
-            max_tokens=max_tokens,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-        )
-        text = "".join(block.text for block in message.content if getattr(block, "type", "") == "text")
-        return parse_json(text)
+    def _client_for(self, model: str) -> Any:
+        return self._client
 
 
 class BudgetedProvider:
@@ -110,6 +206,10 @@ class BudgetedProvider:
         self.inner, self.max_calls, self.calls = inner, max_calls, 0
         self.name, self.model_id = inner.name, inner.model_id
 
+    @property
+    def last_call(self) -> dict[str, Any]:
+        return getattr(self.inner, "last_call", {})
+
     def complete(self, **kwargs: Any) -> dict[str, Any]:
         if self.calls >= self.max_calls:
             raise BudgetExceeded(f"tope de {self.max_calls} llamadas por ejecución")
@@ -117,11 +217,32 @@ class BudgetedProvider:
         return self.inner.complete(**kwargs)
 
 
-def make_provider(name: str) -> LLMProvider:
+class RoutedProvider:
+    """Fija modelo y esfuerzo de cada llamada según la tarea (policy.ai: per_task > defecto; ADR-004)."""
+
+    def __init__(self, inner: LLMProvider, ai_policy: Any, override: Any = None) -> None:
+        self.inner, self.ai_policy, self.override = inner, ai_policy, override
+        self.name, self.model_id = inner.name, inner.model_id
+
+    @property
+    def last_call(self) -> dict[str, Any]:
+        return getattr(self.inner, "last_call", {})
+
+    @property
+    def label(self) -> str:
+        """`proveedor:modelo` de la última llamada, para el ledger (AU-12)."""
+        return f"{self.name}:{self.last_call.get('model') or self.model_id}"
+
+    def complete(self, *, task: str, **kwargs: Any) -> dict[str, Any]:
+        choice = self.ai_policy.choice_for(task, self.override)
+        return self.inner.complete(task=task, model=choice.model, effort=choice.effort, **kwargs)
+
+
+def make_provider(name: str, model_id: str | None = None) -> LLMProvider:
     if name == "offline":
         return OfflineProvider()
     if name == "bedrock":
-        return BedrockProvider()
+        return BedrockProvider(model_id)
     if name == "anthropic":
-        return AnthropicProvider()
+        return AnthropicProvider(model_id)
     raise ProviderError(f"proveedor desconocido: {name}")

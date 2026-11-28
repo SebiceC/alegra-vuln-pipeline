@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -83,13 +84,44 @@ class RiskAcceptance(BaseModel):
     max_days: int = Field(gt=0, le=365)
 
 
+AI_TASKS = ("injection", "reachability", "contrast", "remediation", "summary", "learn")
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+
+class ModelChoice(BaseModel):
+    """Modelo y esfuerzo para una tarea (ADR-004). None = hereda el valor por defecto."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str | None = None
+    effort: Effort | None = None
+
+
 class AiPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: str = "offline"
+    # Nombre canónico (claude-sonnet-5-5); cada proveedor lo traduce a su ID (Bedrock: anthropic.…).
+    model: str | None = None
+    effort: Effort | None = None
+    per_task: dict[str, ModelChoice] = Field(default_factory=dict)
     max_calls_per_run: int = Field(ge=0)
     max_tokens: int = Field(gt=0)
     only_for: list[str]
+
+    @model_validator(mode="after")
+    def _known_tasks(self) -> AiPolicy:
+        if unknown := set(self.per_task) - set(AI_TASKS):
+            raise ValueError(f"tareas desconocidas en ai.per_task: {sorted(unknown)}")
+        return self
+
+    def choice_for(self, task: str, override: ModelChoice | None = None) -> ModelChoice:
+        """Resuelve modelo y esfuerzo de una tarea: override (CLI) > per_task > valor por defecto."""
+        chosen = ModelChoice(model=self.model, effort=self.effort)
+        for layer in (self.per_task.get(task), override):
+            if layer is not None:
+                chosen = ModelChoice(model=layer.model or chosen.model, effort=layer.effort or chosen.effort)
+        return chosen
 
 
 class Heartbeat(BaseModel):

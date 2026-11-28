@@ -239,7 +239,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         except (ProviderError, ImportError) as exc:
             print(f"AVISO   IA no disponible ({exc}); se sigue en modo determinista")
         else:
-            for line in run_agent(result, env, store, ledger, provider, at=ing.received_at):
+            override = _model_override(args)
+            for line in run_agent(result, env, store, ledger, provider, at=ing.received_at, override=override):
                 print(f"IA      {line}")
 
     if args.live:
@@ -352,6 +353,22 @@ def _cmd_explain(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _model_override(args: argparse.Namespace):
+    """--model / --effort fijan el modelo de TODAS las tareas (corrida comparativa del ADR-004)."""
+    from vulnpipe.policy import ModelChoice
+
+    if not (args.model or args.effort):
+        return None
+    return ModelChoice(model=args.model, effort=args.effort)
+
+
+def _add_model_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--model", help="modelo de todas las tareas (p. ej. claude-haiku-5-5); por defecto, la política"
+    )
+    parser.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"], help="por defecto, la política")
+
+
 def _cmd_learn(args: argparse.Namespace) -> int:
     """La IA propone reglas a partir de los casos resueltos por personas (G5b)."""
     from vulnpipe.agent.learn import propose_rules
@@ -365,7 +382,15 @@ def _cmd_learn(args: argparse.Namespace) -> int:
         store.close()
         print(f"ERROR   IA no disponible: {exc}")
         return EXIT_INVALID_BATCH
-    _, log = propose_rules(store, provider, RuleBook(ws.output("rules.json")), ledger, now=_parse_dt(args.at))
+    _, log = propose_rules(
+        store,
+        provider,
+        RuleBook(ws.output("rules.json")),
+        ledger,
+        now=_parse_dt(args.at),
+        ai_policy=env.policy.policy.ai,
+        override=_model_override(args),
+    )
     store.close()
     for line in log:
         print(line)
@@ -441,6 +466,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--live", action="store_true", help="crea/actualiza issues reales en GitHub")
     p_run.add_argument("--repo", help="owner/repo para --live")
     p_run.add_argument("--llm", choices=["none", "offline", "bedrock", "anthropic"], help="por defecto, la política")
+    _add_model_args(p_run)
     _add_env_args(p_run)
     p_run.set_defaults(func=_cmd_run)
 
@@ -484,6 +510,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_learn = sub.add_parser("learn", help="la IA propone reglas a partir de casos resueltos por personas")
     p_learn.add_argument("--llm", choices=["offline", "bedrock", "anthropic"])
+    _add_model_args(p_learn)
     p_learn.add_argument("--at")
     _add_env_args(p_learn)
     p_learn.set_defaults(func=_cmd_learn)

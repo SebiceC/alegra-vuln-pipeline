@@ -181,3 +181,25 @@ def run_batch(
         },
     )
     return RunResult(ingest=result, decisions=effective, changes=changes, processing_ms=elapsed_ms)
+
+
+def rebuild_result(
+    content: bytes,
+    env: Env,
+    store: StateStore,
+    *,
+    received_at: datetime,
+    rules: list[Rule] | None = None,
+) -> RunResult:
+    """Reconstruye el RunResult de un lote YA procesado, sin escribir estado ni ledger.
+
+    En la nube, la recepción y el agente son pasos distintos de Step Functions: el agente
+    vuelve a derivar las decisiones del mismo lote (el núcleo es determinista) en vez de
+    recibirlas serializadas en el evento, que tiene un límite de 256 KB.
+    """
+    policy = env.policy.policy
+    result = ingest_bytes(content, policy=policy, patterns=env.patterns, received_at=received_at)
+    decisions = verify(result, inventory=env.inventory, intel_provider=env.intel, policy=policy)
+    if rules:
+        decisions, _ = apply_rules(decisions, rules)
+    return RunResult(ingest=result, decisions=reconcile(decisions, store))

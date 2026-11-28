@@ -1,0 +1,642 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >-
+  alegra-vuln-pipeline (avp-app) - tratamiento de vulnerabilidades en AWS. Mismo núcleo que la
+  CLI: estado en DynamoDB, ledger encadenado en S3 con Object Lock, orquestación con Step
+  Functions, barrido diario con EventBridge Scheduler y decisiones humanas firmadas con IAM.
+  Se despliega con el rol avp-cfn-exec (stack avp-bootstrap); todo rol lleva avp-workload-boundary.
+
+# Baseline (resumen; detalle en docs/despliegue.md):
+#   S3        privado, SSE-S3, BucketOwnerEnforced, solo TLS, ciclo de vida; evidencia con versionado
+#             y Object Lock GOVERNANCE 1 día (AU-12: integridad de registros)
+#   DynamoDB  cifrado en reposo (clave de AWS), PITR
+#   Lambda    un rol por función, mínimo privilegio + permissions boundary, arm64, logs JSON 30 días,
+#             sin secretos en variables de entorno
+#   Step Fn   logging ALL, Retry con backoff y jitter, Catch del agente (sin IA sigue determinista)
+#   Eventos   DLQ cifrada para EventBridge y Scheduler; alarmas por ejecuciones fallidas y DLQ
+#   Entrada   la Function URL de decisiones exige firma IAM (AuthType AWS_IAM)
+
+Parameters:
+  Prefix:
+    Type: String
+    Default: avp
+    AllowedPattern: "^[a-z][a-z0-9-]{1,10}$"
+    Description: Debe coincidir con el del bootstrap (las condiciones IAM dependen de él).
+  LlmProvider:
+    Type: String
+    Default: offline
+    AllowedValues: [none, offline, bedrock]
+    Description: offline = respuestas grabadas (sin costo); bedrock solo cuando la cuenta tenga acceso.
+  BedrockModelArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      ARN exactos de los modelos que puede invocar el agente (solo si LlmProvider=bedrock).
+      Vacío = el agente no recibe ningún permiso de Bedrock.
+  ApproverMap:
+    Type: String
+    Default: AWSReservedSSO_LabAdmin/sebasDevAccount=sebastian
+    AllowedPattern: "^[A-Za-z0-9_+.@-]+/[A-Za-z0-9_+.@-]+=[a-z0-9_-]+(,[A-Za-z0-9_+.@-]+/[A-Za-z0-9_+.@-]+=[a-z0-9_-]+)*$"
+    Description: >-
+      rol/sesión=aprobador. El rol se compara por prefijo (los roles de Identity Center llevan un
+      sufijo aleatorio). Atar el rol evita que alguien que pueda asumir otro rol elija como nombre
+      de sesión "sebasDevAccount" y se haga pasar por el aprobador.
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues: [7, 14, 30, 90]
+
+Conditions:
+  UseBedrock: !And
+    - !Equals [!Ref LlmProvider, bedrock]
+    - !Not [!Equals [!Join ["", !Ref BedrockModelArns], ""]]
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [arm64]
+    CodeUri: ../build/lambda
+    MemorySize: 512
+    Timeout: 120
+    PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Prefix}-workload-boundary"
+    LoggingConfig:
+      LogFormat: JSON
+    Environment:
+      Variables:
+        STATE_TABLE: !Ref StateTable
+        EVIDENCE_BUCKET: !Ref EvidenceBucket
+        LLM_PROVIDER: !Ref LlmProvider
+    Tags:
+      component: vulnpipe
+
+Resources:
+  # ===========================================================================
+  # Datos
+  # ===========================================================================
+  IncomingBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${Prefix}-incoming-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      NotificationConfiguration:
+        EventBridgeConfiguration:
+          EventBridgeEnabled: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expirar-lotes
+            Status: Enabled
+            ExpirationInDays: 7
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  IncomingBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref IncomingBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SoloTLS
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt IncomingBucket.Arn
+              - !Sub "${IncomingBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  EvidenceBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${Prefix}-evidence-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      VersioningConfiguration:
+        Status: Enabled
+      # AU-12: cada versión del ledger y de la evidencia queda retenida; nadie la borra el primer día.
+      # GOVERNANCE (no COMPLIANCE) para poder limpiar la cuenta al terminar el reto.
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: GOVERNANCE
+            Days: 1
+      LifecycleConfiguration:
+        Rules:
+          - Id: expirar-versiones-antiguas
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  EvidenceBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref EvidenceBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SoloTLS
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt EvidenceBucket.Arn
+              - !Sub "${EvidenceBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  StateTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub "${Prefix}-state"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+      # Cifrado en reposo con la clave propiedad de AWS (siempre activo y sin costo). Una CMK
+      # agregaría control de acceso por clave; queda como siguiente paso (docs/supuestos.md).
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      # Reto técnico: se permite borrar la tabla al limpiar. En producción, true.
+      DeletionProtectionEnabled: false
+
+  # ===========================================================================
+  # Funciones (un rol por función; el boundary es el techo, estas políticas el permiso real)
+  # ===========================================================================
+  PipelineFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${Prefix}-pipeline"
+      Description: Recepción, guard, verificación, estado, cierre por re-escaneo (paso 1 de la state machine).
+      Handler: vulnpipe.handlers.aws.pipeline
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref PipelineLogGroup
+      Policies:
+        - Statement:
+            - Sid: LeerLotes
+              Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "${IncomingBucket.Arn}/incoming/*"
+            - Sid: LedgerYReglas
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${EvidenceBucket.Arn}/state/*"
+            - Sid: DistinguirInexistenteDeDenegado
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt EvidenceBucket.Arn
+            - Sid: Estado
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
+              Resource: !GetAtt StateTable.Arn
+
+  AgentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${Prefix}-agent"
+      Description: Tareas de IA verificadas por código; solo suben el riesgo (OWASP LLM06).
+      Handler: vulnpipe.handlers.aws.agent
+      Timeout: 600
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref AgentLogGroup
+      Policies:
+        - Statement:
+            - Sid: ReleerElLote
+              Effect: Allow
+              Action: s3:GetObject
+              Resource: !Sub "${IncomingBucket.Arn}/incoming/*"
+            - Sid: LedgerYReglas
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${EvidenceBucket.Arn}/state/*"
+            - Sid: DistinguirInexistenteDeDenegado
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt EvidenceBucket.Arn
+            - Sid: Estado
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
+              Resource: !GetAtt StateTable.Arn
+            - !If
+              - UseBedrock
+              - Sid: SoloLosModelosAprobados
+                Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock-mantle:CreateInference]
+                Resource: !Ref BedrockModelArns
+              - !Ref AWS::NoValue
+
+  EvidenceFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${Prefix}-evidence"
+      Description: Publica report.md, vex.json, tickets, métricas y ledger en el bucket de evidencia.
+      Handler: vulnpipe.handlers.aws.evidence
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref EvidenceLogGroup
+      Policies:
+        - Statement:
+            - Sid: LedgerYReglas
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${EvidenceBucket.Arn}/state/*"
+            - Sid: DistinguirInexistenteDeDenegado
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt EvidenceBucket.Arn
+            - Sid: PublicarEvidencia
+              Effect: Allow
+              Action: s3:PutObject
+              Resource:
+                - !Sub "${EvidenceBucket.Arn}/runs/*"
+                - !Sub "${EvidenceBucket.Arn}/latest/*"
+            - Sid: Estado
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
+              Resource: !GetAtt StateTable.Arn
+
+  SweepFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${Prefix}-sweep"
+      Description: Barrido diario (G4) - plazos, escalamiento, KEV nuevo, aceptaciones vencidas, heartbeat.
+      Handler: vulnpipe.handlers.aws.sweep
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref SweepLogGroup
+      Policies:
+        - Statement:
+            - Sid: LedgerYReglas
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${EvidenceBucket.Arn}/state/*"
+            - Sid: DistinguirInexistenteDeDenegado
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt EvidenceBucket.Arn
+            - Sid: PublicarBarrido
+              Effect: Allow
+              Action: s3:PutObject
+              Resource:
+                - !Sub "${EvidenceBucket.Arn}/sweeps/*"
+                - !Sub "${EvidenceBucket.Arn}/latest/*"
+            - Sid: Estado
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
+              Resource: !GetAtt StateTable.Arn
+
+  DecisionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "${Prefix}-decision"
+      Description: Decisión humana (G3). La identidad sale de la firma IAM de la petición, no del cuerpo.
+      Handler: vulnpipe.handlers.aws.decision
+      Timeout: 30
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref DecisionLogGroup
+      Environment:
+        Variables:
+          APPROVER_MAP: !Ref ApproverMap
+      # Sin firma SigV4 válida de una identidad de esta cuenta con lambda:InvokeFunctionUrl → 403.
+      FunctionUrlConfig:
+        AuthType: AWS_IAM
+      Policies:
+        - Statement:
+            - Sid: LedgerYReglas
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${EvidenceBucket.Arn}/state/*"
+            - Sid: DistinguirInexistenteDeDenegado
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt EvidenceBucket.Arn
+            - Sid: Estado
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
+              Resource: !GetAtt StateTable.Arn
+
+  # Grupos de logs explícitos: retención acotada y borrado con el stack (AU-2 sin acumular datos).
+  PipelineLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Prefix}-pipeline"
+      RetentionInDays: !Ref LogRetentionDays
+  AgentLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Prefix}-agent"
+      RetentionInDays: !Ref LogRetentionDays
+  EvidenceLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Prefix}-evidence"
+      RetentionInDays: !Ref LogRetentionDays
+  SweepLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Prefix}-sweep"
+      RetentionInDays: !Ref LogRetentionDays
+  DecisionLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Prefix}-decision"
+      RetentionInDays: !Ref LogRetentionDays
+  StateMachineLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub "/aws/vendedlogs/states/${Prefix}-pipeline-sm"
+      RetentionInDays: !Ref LogRetentionDays
+
+  # ===========================================================================
+  # Orquestación
+  # ===========================================================================
+  StateMachineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Prefix}-workload-boundary"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: invocar-pasos
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  - !GetAtt PipelineFunction.Arn
+                  - !GetAtt AgentFunction.Arn
+                  - !GetAtt EvidenceFunction.Arn
+              - Sid: EntregaDeLogs
+                # Acciones de entrega de logs de Step Functions: no admiten permisos por recurso.
+                Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                  - logs:DescribeLogGroups
+                Resource: "*"
+
+  PipelineStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub "${Prefix}-pipeline-sm"
+      Type: STANDARD
+      DefinitionUri: statemachine.asl.json
+      DefinitionSubstitutions:
+        PipelineFunctionArn: !GetAtt PipelineFunction.Arn
+        AgentFunctionArn: !GetAtt AgentFunction.Arn
+        EvidenceFunctionArn: !GetAtt EvidenceFunction.Arn
+      Role: !GetAtt StateMachineRole.Arn
+      Logging:
+        Level: ALL
+        IncludeExecutionData: true  # la entrada es {bucket, key}: sin datos sensibles
+        Destinations:
+          - CloudWatchLogsLogGroup:
+              LogGroupArn: !GetAtt StateMachineLogGroup.Arn
+      Tags:
+        component: vulnpipe
+
+  # Lote nuevo en incoming/ → state machine. Regla y rol explícitos para que el rol lleve el boundary.
+  IncomingRuleRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Prefix}-workload-boundary"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: iniciar-pipeline
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: states:StartExecution
+                Resource: !Ref PipelineStateMachine
+
+  IncomingRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${Prefix}-incoming-batch"
+      Description: Un lote nuevo en incoming/*.json inicia el pipeline.
+      EventPattern:
+        source: [aws.s3]
+        detail-type: [Object Created]
+        detail:
+          bucket:
+            name: [!Ref IncomingBucket]
+          object:
+            key: [{ wildcard: "incoming/*.json" }]
+      Targets:
+        - Id: pipeline
+          Arn: !Ref PipelineStateMachine
+          RoleArn: !GetAtt IncomingRuleRole.Arn
+          RetryPolicy:
+            MaximumRetryAttempts: 4
+            MaximumEventAgeInSeconds: 3600
+          DeadLetterConfig:
+            Arn: !GetAtt DeadLetterQueue.Arn
+
+  # Barrido diario (G4). Rol propio que solo puede invocar SweepFunction.
+  SweepScheduleRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Prefix}-workload-boundary"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: invocar-barrido
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt SweepFunction.Arn
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: !GetAtt DeadLetterQueue.Arn
+
+  SweepSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub "${Prefix}-sweep-daily"
+      Description: Barrido diario de plazos, escalamientos y KEV (G4).
+      ScheduleExpression: cron(0 11 * * ? *)
+      ScheduleExpressionTimezone: America/Bogota
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: !GetAtt SweepFunction.Arn
+        RoleArn: !GetAtt SweepScheduleRole.Arn
+        Input: "{}"
+        RetryPolicy:
+          MaximumRetryAttempts: 3
+          MaximumEventAgeInSeconds: 3600
+        DeadLetterConfig:
+          Arn: !GetAtt DeadLetterQueue.Arn
+
+  # ===========================================================================
+  # Robustez y monitoreo
+  # ===========================================================================
+  DeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${Prefix}-dlq"
+      SqsManagedSseEnabled: true
+      MessageRetentionPeriod: 1209600
+
+  DeadLetterQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref DeadLetterQueue]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EventBridgeSoloDesdeLaRegla
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt DeadLetterQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !GetAtt IncomingRule.Arn
+          - Sid: SoloTLS
+            Effect: Deny
+            Principal: "*"
+            Action: "sqs:*"
+            Resource: !GetAtt DeadLetterQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  FailedExecutionsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-pipeline-failed"
+      AlarmDescription: Una ejecución del pipeline falló (incluye lotes inválidos). Revisar Step Functions y el ledger.
+      Namespace: AWS/States
+      MetricName: ExecutionsFailed
+      Dimensions:
+        - Name: StateMachineArn
+          Value: !Ref PipelineStateMachine
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  DeadLetterAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-dlq-not-empty"
+      AlarmDescription: Hay eventos que no pudieron iniciar el pipeline o el barrido.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt DeadLetterQueue.QueueName
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  IncomingBucketName:
+    Description: Subir lotes a s3://<este>/incoming/<nombre>.json
+    Value: !Ref IncomingBucket
+  EvidenceBucketName:
+    Description: Ledger en state/, salidas en latest/ y runs/<ejecución>/
+    Value: !Ref EvidenceBucket
+  StateMachineArn:
+    Value: !Ref PipelineStateMachine
+  DecisionFunctionUrl:
+    Description: Decisiones humanas (firmar con SigV4; ver infra/decide.py)
+    Value: !GetAtt DecisionFunctionUrl.FunctionUrl
+  SweepFunctionName:
+    Value: !Ref SweepFunction
+  StateTableName:
+    Value: !Ref StateTable

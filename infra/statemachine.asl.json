@@ -1,0 +1,112 @@
+{
+  "Comment": "vulnpipe: lote nuevo en S3 -> recepcion y verificacion -> agente de IA (solo Attend/Act o manipulacion; si falla, sigue sin IA) -> evidencia.",
+  "StartAt": "RecepcionYVerificacion",
+  "States": {
+    "RecepcionYVerificacion": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${PipelineFunctionArn}",
+        "Payload": {
+          "input.$": "$",
+          "execution.$": "$$.Execution.Name"
+        }
+      },
+      "ResultSelector": { "result.$": "$.Payload" },
+      "OutputPath": "$.result",
+      "Retry": [
+        {
+          "ErrorEquals": ["LockBusy", "LedgerConflict"],
+          "IntervalSeconds": 3,
+          "MaxAttempts": 8,
+          "BackoffRate": 2,
+          "MaxDelaySeconds": 60,
+          "JitterStrategy": "FULL"
+        },
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["ValueError", "ValidationError", "UnicodeDecodeError", "JSONDecodeError"],
+          "ResultPath": "$.error",
+          "Next": "LoteInvalido"
+        }
+      ],
+      "Next": "NecesitaIA"
+    },
+    "NecesitaIA": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.needs_ai", "BooleanEquals": true, "Next": "AgenteIA" }
+      ],
+      "Default": "Evidencia"
+    },
+    "AgenteIA": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${AgentFunctionArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": { "result.$": "$.Payload" },
+      "OutputPath": "$.result",
+      "TimeoutSeconds": 600,
+      "Retry": [
+        {
+          "ErrorEquals": ["LockBusy", "LedgerConflict"],
+          "IntervalSeconds": 3,
+          "MaxAttempts": 8,
+          "BackoffRate": 2,
+          "MaxDelaySeconds": 60,
+          "JitterStrategy": "FULL"
+        }
+      ],
+      "Catch": [
+        {
+          "Comment": "NIST AI 600-1: nada depende de que el modelo responda; el pipeline sigue en modo determinista.",
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.agent_error",
+          "Next": "Evidencia"
+        }
+      ],
+      "Next": "Evidencia"
+    },
+    "Evidencia": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${EvidenceFunctionArn}",
+        "Payload.$": "$"
+      },
+      "ResultSelector": { "result.$": "$.Payload" },
+      "OutputPath": "$.result",
+      "Retry": [
+        {
+          "ErrorEquals": ["LockBusy", "LedgerConflict"],
+          "IntervalSeconds": 3,
+          "MaxAttempts": 8,
+          "BackoffRate": 2,
+          "MaxDelaySeconds": 60,
+          "JitterStrategy": "FULL"
+        },
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "End": true
+    },
+    "LoteInvalido": {
+      "Type": "Fail",
+      "Error": "LoteInvalido",
+      "Cause": "El lote no cumple el formato esperado; no se proceso ningun hallazgo. Ver el ledger (batch_received / finding_rejected) y los logs de la funcion."
+    }
+  }
+}

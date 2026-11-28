@@ -82,6 +82,13 @@ manual_triage_minutes_per_finding: 30
 
 ai:
   provider: offline
+  # ADR-004 (provisional): Sonnet 5.5 con esfuerzo medio para todas las tareas.
+  # Nombre canónico del modelo; Bedrock lo traduce a anthropic.claude-sonnet-5-5.
+  model: claude-sonnet-5-5
+  effort: medium
+  # Enrutamiento por tarea según la corrida comparativa, p. ej.:
+  #   summary: {model: claude-haiku-5-5, effort: low}
+  per_task: {}
   max_calls_per_run: 20
   max_tokens: 2000
   only_for: [attend, act, manipulation]

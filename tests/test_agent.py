@@ -26,7 +26,7 @@ class ScriptedProvider:
     def __init__(self, script):
         self.script, self.offline = script, OfflineProvider()
 
-    def complete(self, *, task, key, system, user, max_tokens):
+    def complete(self, *, task, key, system, user, max_tokens, model=None, effort=None):
         out = self.script(task, key)
         return (
             out

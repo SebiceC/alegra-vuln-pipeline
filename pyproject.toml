@@ -17,7 +17,7 @@ dependencies = [
 [project.optional-dependencies]
 ai = [
     "boto3>=1.35",
-    "anthropic>=0.40",
+    "anthropic[bedrock]>=0.40",
 ]
 dev = [
     "pytest>=8.3",

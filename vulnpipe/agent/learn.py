@@ -15,10 +15,11 @@ from datetime import datetime
 from pydantic import ValidationError
 
 from vulnpipe.agent.prompts import Prompts, untrusted
-from vulnpipe.agent.providers import LLMProvider, ProviderError
+from vulnpipe.agent.providers import LLMProvider, ProviderError, RoutedProvider
 from vulnpipe.agent.tasks import _forbidden
 from vulnpipe.ledger import Ledger
 from vulnpipe.models import Decision, Rule
+from vulnpipe.policy import AiPolicy, ModelChoice
 from vulnpipe.rules import RuleBook, make_rule, matches
 from vulnpipe.state import StateStore
 
@@ -40,17 +41,28 @@ def _case(state) -> dict:
 
 
 def propose_rules(
-    store: StateStore, provider: LLMProvider, rulebook: RuleBook, ledger: Ledger, *, now: datetime
+    store: StateStore,
+    provider: LLMProvider,
+    rulebook: RuleBook,
+    ledger: Ledger,
+    *,
+    now: datetime,
+    ai_policy: AiPolicy | None = None,
+    override: ModelChoice | None = None,
 ) -> tuple[list[Rule], list[str]]:
     prompts = Prompts()
+    ai_policy = ai_policy or AiPolicy(max_calls_per_run=1, max_tokens=2000, only_for=[])
+    routed = RoutedProvider(provider, ai_policy, override)
     cases = [s for s in store.all() if s.human_decisions]
     if not cases:
         return [], ["no hay casos resueltos por personas de los que aprender"]
     payload = untrusted(json.dumps([_case(s) for s in cases], ensure_ascii=False, indent=1))
     user = f"Tarea: learn\n{prompts.tasks['learn']}\n\n{payload}"
     try:
-        raw = provider.complete(task="learn", key="cases", system=prompts.system, user=user, max_tokens=2000)
+        raw = routed.complete(task="learn", key="cases", system=prompts.system, user=user, max_tokens=2000)
     except ProviderError as exc:
+        ledger.append("ai_error", ts=now, actor="ai", payload={"task": "learn", "error": str(exc),
+                      "usage": routed.last_call}, model_id=routed.label)  # fmt: skip
         return [], [f"sin respuesta del modelo: {exc}"]
 
     by_id = {s.group_id: s for s in cases}
@@ -83,9 +95,9 @@ def propose_rules(
             "ai_rule_rejected" if reason else "ai_rule_proposed",
             ts=now,
             actor="ai",
-            payload={"proposal": item, "reason": reason},
+            payload={"proposal": item, "reason": reason, "usage": routed.last_call},
             prompt_version=prompts.version,
-            model_id=f"{provider.name}:{provider.model_id}",
+            model_id=routed.label,
         )
         if reason:
             log.append(f"DESCARTADA: {item.get('description')} ({reason})")

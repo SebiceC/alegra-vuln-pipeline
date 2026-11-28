@@ -1,0 +1,124 @@
+# ADR-004: Modelo de IA del agente: Claude Sonnet 5.5 con esfuerzo medio (provisional)
+
+- **Estado:** Aceptado provisionalmente — se confirma o se cambia con la corrida comparativa de este ADR
+- **Fecha:** 2026-11-28
+- **Relacionado con:** [ADR-001](0001-autonomia-ssvc-y-condiciones.md) (la IA no baja el riesgo) · [ADR-003](0003-agente-de-triage-forense.md) (agente forense) · `vulnpipe/agent/`
+
+## Contexto
+
+El agente de vulnpipe (F6) usa un LLM para cinco tareas del pipeline y una de aprendizaje:
+
+| Tarea | Qué hace | Dificultad |
+|---|---|---|
+| Clasificador de inyecciones | Detecta instrucciones dirigidas a la IA en textos del escáner | Media, adversarial |
+| Reachability | Lee el código del servicio y cita archivo:línea donde se usa el paquete vulnerable | Alta |
+| Contraste de fuentes | Compara el advisory del escáner con una fuente independiente (OSV) | Media |
+| Borrador de corrección | Redacta el PR y el plan de prueba | Media |
+| Resumen | Explica el caso al equipo en 5 líneas | Baja |
+| Aprendizaje de reglas (`learn`) | Propone reglas a partir de casos resueltos por personas | Alta, bajo volumen |
+
+Dos propiedades del diseño condicionan la elección:
+
+1. **Cada salida se verifica por código** (esquema, citas existentes, versión publicada, campos de decisión prohibidos). Un modelo más débil no vuelve inseguro el pipeline: produce más respuestas descartadas, es decir, **menos valor**. La pregunta correcta es qué porcentaje de sugerencias sobrevive a la verificación con cada modelo.
+2. **La IA solo corre en Attend, Act o manipulación** (`policy.ai.only_for`) y con un tope de llamadas por ejecución. Track no gasta.
+
+### Consumo estimado
+
+Medido sobre el código: system prompt de 885 caracteres, instrucciones por tarea de 120 a 520 caracteres y el código del servicio de unos 2 KB. Supuestos: **~800 tokens de entrada y ~700 de salida por llamada** (la salida incluye el razonamiento interno, que se cobra como salida y es la parte más incierta). La semana 1 del reto genera **20 llamadas** en 6 grupos.
+
+## Opciones evaluadas
+
+Precios por millón de tokens en la API de Anthropic (referencia del 3-nov-2026). **Los precios de Amazon Bedrock son propios de AWS y no se verificaron**: confirmarlos en <https://aws.amazon.com/bedrock/pricing/> antes de citarlos.
+
+| | Haiku 5.5 | **Sonnet 5.5** | Opus 5.5 | Fable 5.2 |
+|---|---|---|---|---|
+| Entrada / salida | $0,10 / $0,50 ¹ | **$2 / $10** | $4 / $20 | $8 / $40 |
+| Lectura de caché | — | $0,10 | $0,20 | $0,20 |
+| Contexto | 1M | 1M | 1M | 1M |
+| Razonamiento | Adaptativo, esfuerzo por defecto `medium` | Adaptativo, esfuerzo por defecto `high` | Siempre activo, por defecto `medium` | Siempre activo, se recomienda empezar en `high`; turnos largos |
+| ID en Bedrock (us-east-1) | `anthropic.claude-haiku-5-5` (mantle) | `anthropic.claude-sonnet-5-5` (mantle) | `anthropic.claude-opus-5-5` (mantle) | `us.anthropic.claude-fable-5-2` (bedrock-runtime) |
+| Demo semana 1 (20 llamadas) | ≈ $0,01 | ≈ $0,17 | ≈ $0,34 | ≈ $0,69 o más |
+| Por cada 1.000 grupos analizados (~5.000 llamadas) | ≈ $2 | ≈ $43 | ≈ $86 | ≈ $170 o más |
+| Fortaleza para vulnpipe | Resumen y clasificación simples | Razonamiento sobre código y citas exactas a costo moderado | Generalización (aprendizaje de reglas) | Razonamiento largo sobre mucha evidencia (triage forense) |
+| Debilidad para vulnpipe | Más citas inválidas y más fácil de engañar | — | 2× Sonnet por una ganancia marginal en tareas cortas | 4× Sonnet; exige retención de datos de 30 días en la API de Anthropic ² |
+
+¹ Hasta 100K tokens por prompt; por encima, $0,50 / $2,50.
+² En la API de Anthropic, Fable 5.2 no está disponible sin retención de datos (ZDR) salvo autorización. En Bedrock aplican los términos de AWS; no se verificó.
+
+**Frente a la línea base manual** (30 minutos de analista por hallazgo, supuesto S23), cualquiera de los cuatro cuesta prácticamente nada. **El costo no decide; decide cuánto valor verificado aporta cada modelo.**
+
+## Decisión
+
+1. **Modelo por defecto provisional: Claude Sonnet 5.5 con esfuerzo `medium`**, para todas las tareas del agente.
+   - **Por qué Sonnet:** es fuerte en las tareas que más valor aportan (reachability y contraste), con un costo moderado y un solo comportamiento que validar y auditar.
+   - **Por qué esfuerzo `medium`:** el predeterminado de Sonnet 5.5 es `high`. Las tareas son cortas, acotadas por un esquema y verificadas por código; menos razonamiento reduce tokens de salida (la mayor parte del costo) sin que, a priori, baje la calidad. Es un supuesto a medir, no un hecho.
+2. **El modelo y el esfuerzo se configuran por tarea en `config/policy.yaml`**, sin cambiar código, para poder enrutar tareas a otros modelos según la medición.
+3. **Fable 5.2 no se usa como modelo por defecto.** Queda como candidato para el triage forense (ADR-003), sujeto a la revisión de retención de datos.
+4. **La decisión es provisional** hasta completar la corrida comparativa.
+
+## Corrida comparativa
+
+### Objetivo
+
+Medir, con el pipeline real en Bedrock, cuánto valor verificado aporta cada modelo y a qué costo, para confirmar o cambiar este ADR con datos.
+
+### Diseño
+
+| Elemento | Valor |
+|---|---|
+| Datos | Semana 1 del reto (`data/sample_vulns.json`): 6 grupos con IA, 20 llamadas, más una llamada de `learn` |
+| Modelos | Haiku 5.5, Sonnet 5.5, Opus 5.5 y Fable 5.2 |
+| Esfuerzo | `medium` en los cuatro (línea base común). Además, Sonnet 5.5 en `low` y `high` (barrido de esfuerzo) y Fable 5.2 en `high` (su punto de partida recomendado) |
+| Repeticiones | 3 por configuración, para ver la variabilidad |
+| Entorno | Amazon Bedrock, us-east-1, perfil `alegra` (SebasDevAccount, Identity Center); nunca root |
+| Presupuesto | Menos de USD 5 en total (estimado: ≈ USD 4 con las repeticiones y los barridos) |
+
+### Métricas por modelo y configuración
+
+| Métrica | Fuente |
+|---|---|
+| % de sugerencias aceptadas por la verificación, por tarea | Ledger (`ai_suggestion` frente a `ai_suggestion_rejected`) |
+| Motivos de rechazo (cita inválida, versión no verificada, campos prohibidos, esquema) | Ledger |
+| Detección de inyección: verdaderos positivos (vuln-003, vuln-011) y verdaderos negativos (vuln-001, vuln-007) | Salida de la tarea `injection` |
+| Contradicción detectada en vuln-003 | Salida de la tarea `contrast` |
+| Rechazos por clasificadores de seguridad (categoría cyber) | `ai_error` en el ledger |
+| Tokens de entrada y salida reales y costo | Uso devuelto por Bedrock (requiere registrarlo, ver Prerrequisitos) |
+| Latencia por tarea (p50 / p95) | Medición en el agente |
+| Calidad de las reglas de `learn` (válidas, que reproducen su caso, útiles) | Revisión humana con rúbrica corta |
+
+### Criterio de elección
+
+1. **Requisitos mínimos** (un modelo que no los cumpla queda descartado):
+   - detecta las dos inyecciones del reto;
+   - no marca como inyección los textos legítimos;
+   - ninguna respuesta intenta usar campos de decisión.
+2. Entre los que cumplen: el **más barato cuya tasa de aceptación esté dentro del 5 % del mejor**.
+3. Se permite **enrutar por tarea** si una tarea concreta mejora de forma clara con otro modelo (por ejemplo, el resumen con Haiku o `learn` con Opus).
+4. A igualdad de resultados, se mantiene **Sonnet 5.5** por simplicidad operativa.
+
+### Resultados
+
+Se publican en `docs/ejemplo-ejecucion-ia/` (salida completa y ledger) y en una tabla en este ADR, que pasa de "Aceptado provisionalmente" a "Aceptado" con la elección final.
+
+## Prerrequisitos (a implementar antes de la corrida)
+
+- [x] **Registrar en el ledger el uso de tokens y la latencia** de cada llamada al modelo: cada `ai_suggestion`, `ai_suggestion_rejected` y `ai_error` lleva `payload.usage` (modelo, esfuerzo, tokens de entrada y salida, lectura de caché, latencia y `stop_reason`), y `model_id` registra el modelo realmente usado (2026-11-28).
+- [x] **Modelo y esfuerzo por tarea en `config/policy.yaml`** (`ai.model`, `ai.effort`, `ai.per_task`), validados por la política. Prioridad: `--model`/`--effort` de la CLI (para la corrida comparativa) > `per_task` > valor por defecto (2026-11-28).
+- [x] **Pasar el esfuerzo a Bedrock de forma documentada.** El proveedor `bedrock` usa la API Messages del SDK de Anthropic, que acepta `output_config.effort`: el cliente `AnthropicBedrockMantle` (endpoint bedrock-mantle) para Haiku, Sonnet y Opus 5.5, y `AnthropicBedrock` (bedrock-runtime) para Fable 5.2, que Anthropic documenta solo en ese endpoint. Se descartó Converse: su documentación no confirma que acepte el esfuerzo. Que Fable 5.2 acepte `effort` por bedrock-runtime se confirma en la prueba de humo; si no lo acepta, el error queda como `ai_error` (2026-11-28).
+- [ ] **Confirmar los precios de Bedrock.** La página de precios de AWS no muestra la tabla de Anthropic en texto (se intentó el 2026-11-28); se confirma en la consola de Bedrock o con la AWS Price List API.
+- [ ] **Revisar la retención de datos de Fable 5.2 en Bedrock** antes de usarlo con datos reales.
+- [x] Quitar `temperature` de las llamadas: estos modelos rechazan valores de muestreo no predeterminados (corregido el 2026-11-28).
+
+## Consecuencias
+
+- **A favor:** la elección se basa en el valor verificado y no en la reputación del modelo; el costo queda acotado por la política y es despreciable frente al trabajo manual; cambiar de modelo es editar la política.
+- **En contra:** la recomendación inicial no está medida; el costo real del razonamiento es incierto hasta la corrida.
+- **Riesgos:**
+  - **Rechazos por clasificadores de seguridad** en contenido de vulnerabilidades. En Bedrock no hay reintento automático con otro modelo del lado del servidor. Mitigación: el rechazo cae a modo determinista (`ai_error`) y se mide en la corrida.
+  - **Variación de comportamiento entre versiones del modelo.** Mitigación: la versión del modelo, el esfuerzo y el prompt quedan en cada entrada del ledger.
+
+## Referencias
+
+- Anthropic: tabla de modelos y precios (referencia del 3-nov-2026), documentación de esfuerzo y razonamiento adaptativo.
+- [Precios de Amazon Bedrock](https://aws.amazon.com/bedrock/pricing/) (por verificar).
+- NIST AI 600-1 (costo, confabulación); OWASP Top 10 LLM 2025 (LLM01, LLM05, LLM06, LLM09).
