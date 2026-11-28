@@ -330,9 +330,7 @@ def agente() -> Diagram:
         bold_first=True,
     )
     d.step("use", 1350, 135, "Se usa\nsolo si sube el riesgo", w=180, h=64)
-    d.step(
-        "drop", 1350, 230, "Se descarta\nai_suggestion_rejected\nen el ledger", kind="evidence", w=180, h=70
-    )
+    d.step("drop", 1350, 230, "Se descarta\nai_suggestion_rejected\nen el ledger", kind="evidence", w=180, h=70)
 
     d.arrow("input", "gate")
     d.arrow("gate", "prompt", label="sí")
@@ -413,9 +411,7 @@ def vex() -> Diagram:
     d.arrow("new", "ui", label="pipeline")
     d.arrow("ui", "aff", label="pipeline confirma\npresencia")
     d.arrow("aff", "fix", label="verificador del\nre-escaneo")
-    d.arrow(
-        "fix", "aff", "t", "t", route=[(1050, 190), (665, 190)], label="reaparece (regresión)", dashed=True
-    )
+    d.arrow("fix", "aff", "t", "t", route=[(1050, 190), (665, 190)], label="reaparece (regresión)", dashed=True)
     d.arrow("ui", "na", "b", "t", label="SBOM o persona\ncon evidencia")
     d.arrow(
         "na",
@@ -430,9 +426,7 @@ def vex() -> Diagram:
     d.arrow("acc", "aff", "t@0.62", "b@0.62", label="vence la\nrevisión", dashed=True, lpos=0.62)
     d.arrow("aff", "ret", "b@0.92", "t", route=[(753, 400), (1050, 400)], label="retiro", lpos=0.6)
     d.text(320, 545, "Nunca not_affected por un texto del escáner (vuln-003).", size=12, color="#B71C1C")
-    d.text(
-        1000, 545, "fixed solo si el activo estaba en el alcance del re-escaneo.", size=12, color="#2E7D32"
-    )
+    d.text(1000, 545, "fixed solo si el activo estaba en el alcance del re-escaneo.", size=12, color="#2E7D32")
     return d
 
 

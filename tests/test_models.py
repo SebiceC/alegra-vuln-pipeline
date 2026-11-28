@@ -55,9 +55,7 @@ class TestHumanDecision:
         with pytest.raises(ValidationError, match="until"):
             HumanDecision(group_id="G-1", action=HumanAction.ACCEPT_RISK, by="seb", reason="x", ts=NOW)
         with pytest.raises(ValidationError, match="motivo"):
-            HumanDecision(
-                group_id="G-1", action=HumanAction.ACCEPT_RISK, by="seb", until=date(2027, 1, 1), ts=NOW
-            )
+            HumanDecision(group_id="G-1", action=HumanAction.ACCEPT_RISK, by="seb", until=date(2027, 1, 1), ts=NOW)
 
     def test_confirm_not_affected_needs_evidence(self):
         with pytest.raises(ValidationError, match="evidencia"):

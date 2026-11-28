@@ -83,9 +83,9 @@ _ROWS: tuple[tuple[int, Exploitation, Automatable, TechnicalImpact, MissionWellb
 )
 
 # Índice para consultar: (E, A, TI, MW) → (decisión, fila).
-TABLE_9: dict[
-    tuple[Exploitation, Automatable, TechnicalImpact, MissionWellbeing], tuple[SsvcDecision, int]
-] = {(e, a, t, mw): (decision, row) for row, e, a, t, mw, decision in _ROWS}
+TABLE_9: dict[tuple[Exploitation, Automatable, TechnicalImpact, MissionWellbeing], tuple[SsvcDecision, int]] = {
+    (e, a, t, mw): (decision, row) for row, e, a, t, mw, decision in _ROWS
+}
 
 
 def mission_wellbeing(mission: MissionPrevalence, wellbeing: PublicWellbeing) -> MissionWellbeing:

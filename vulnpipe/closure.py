@@ -52,16 +52,12 @@ def close_by_rescan(
                     actor="closure",
                     from_status=state.vex_status,
                     to_status=state.vex_status,
-                    reason=(
-                        f"corregido en {', '.join(newly_fixed)}; sigue abierto en {', '.join(open_assets)}"
-                    ),
+                    reason=(f"corregido en {', '.join(newly_fixed)}; sigue abierto en {', '.join(open_assets)}"),
                     group_id=state.group_id,
                 )
             )
         elif state.vex_status is VexStatus.AFFECTED:
-            state = transition(
-                state, VexStatus.FIXED, actor="closure", reason=f"{evidence}: ya no aparece", at=at
-            )
+            state = transition(state, VexStatus.FIXED, actor="closure", reason=f"{evidence}: ya no aparece", at=at)
             state = state.model_copy(update={"verified_by": evidence})
             changes.append(state.history[-1])
         # under_investigation no se cierra sola: la sospecha la levanta una persona.

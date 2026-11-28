@@ -1,4 +1,4 @@
-line-length = 110
+line-length = 120
 target-version = "py312"
 # data/repos contiene fixtures ficticios que se analizan, no código del proyecto.
 extend-exclude = ["data"]

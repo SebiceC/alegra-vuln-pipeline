@@ -41,9 +41,7 @@ class Condition(BaseModel):
         return self
 
     def matches(self, facts: RiskFacts) -> bool:
-        return all(
-            getattr(facts, name) == value for name, value in self.model_dump(exclude_none=True).items()
-        )
+        return all(getattr(facts, name) == value for name, value in self.model_dump(exclude_none=True).items())
 
 
 class Cap(BaseModel):
@@ -118,6 +116,10 @@ class Policy(BaseModel):
     default_owner: str
     heartbeat: Heartbeat
     ai: AiPolicy
+    # Quiénes pueden resolver casos con sospecha de manipulación (ADR-001, L3).
+    security_approvers: list[str] = Field(min_length=1)
+    # Línea base manual para medir el ahorro (supuesto S23); no afecta decisiones.
+    manual_triage_minutes_per_finding: int = Field(default=30, gt=0)
 
     @model_validator(mode="after")
     def _all_decisions_have_deadlines(self) -> Policy:

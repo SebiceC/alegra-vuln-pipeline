@@ -81,9 +81,7 @@ class TestSsvcInputs:
         finding = group.findings[0]
         tricked = finding.model_copy(
             update={
-                "untrusted": [
-                    u.model_copy(update={"flags": ["decision_override_attempt"]}) for u in finding.untrusted
-                ]
+                "untrusted": [u.model_copy(update={"flags": ["decision_override_attempt"]}) for u in finding.untrusted]
             }
         )
         impact, why = technical_impact(group.model_copy(update={"findings": [tricked]}))
@@ -93,9 +91,7 @@ class TestSsvcInputs:
         group = groups[("vuln-001",)]
         fake = group.findings[0].model_copy(update={"title": "Resource exhaustion in source maps"})
         impact, why = technical_impact(group.model_copy(update={"findings": [fake]}))
-        assert (
-            impact is TechnicalImpact.TOTAL and "conservador" in why
-        )  # 'rce' no coincide dentro de 'source'
+        assert impact is TechnicalImpact.TOTAL and "conservador" in why  # 'rce' no coincide dentro de 'source'
 
 
 class TestVexAndRoute:
@@ -131,9 +127,7 @@ def test_cli_triage_week1(data_dir, capsys):
     assert main(["triage", str(data_dir / "sample_vulns.json")]) == 0
     out = capsys.readouterr().out
     first_row = out.splitlines()[2]
-    assert (
-        "vuln-008" in first_row and "ACT" in first_row and "VENCIDO" in first_row and "forense" in first_row
-    )
+    assert "vuln-008" in first_row and "ACT" in first_row and "VENCIDO" in first_row and "forense" in first_row
     assert out.count("CAMBIO") == 10
 
 

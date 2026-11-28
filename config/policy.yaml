@@ -74,6 +74,12 @@ default_owner: security
 heartbeat:
   max_silence_hours: 48
 
+# Únicos que pueden resolver un caso con sospecha de manipulación (ADR-001).
+security_approvers: [sebastian]
+
+# Línea base del triage manual, solo para las métricas de ahorro (supuesto S23).
+manual_triage_minutes_per_finding: 30
+
 ai:
   provider: offline
   max_calls_per_run: 20

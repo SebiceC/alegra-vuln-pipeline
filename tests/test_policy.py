@@ -129,9 +129,7 @@ class TestForensicTriage:
     def test_other_combinations_do_not(self, policy_path):
         policy = load_policy(policy_path).policy
         assert not policy.requires_forensic_triage(_facts(kev=True, technical_impact="partial"))
-        assert not policy.requires_forensic_triage(
-            _facts(exposed=True, automatable="yes", technical_impact="total")
-        )
+        assert not policy.requires_forensic_triage(_facts(exposed=True, automatable="yes", technical_impact="total"))
 
     def test_trigger_is_mandatory(self, tmp_path, policy_path):
         with pytest.raises(ValidationError):
@@ -145,6 +143,4 @@ def test_unknown_keys_are_rejected(tmp_path, policy_path):
 
 def test_risk_acceptance_cannot_exceed_a_year(tmp_path, policy_path):
     with pytest.raises(ValidationError):
-        load_policy(
-            _write(tmp_path, policy_path, lambda raw: raw["risk_acceptance"].update({"max_days": 999}))
-        )
+        load_policy(_write(tmp_path, policy_path, lambda raw: raw["risk_acceptance"].update({"max_days": 999})))

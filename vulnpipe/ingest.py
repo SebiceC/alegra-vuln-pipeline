@@ -135,9 +135,7 @@ def ingest_bytes(
         data = json.loads(content.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"el lote no es JSON válido en UTF-8: {exc}") from exc
-    return ingest_data(
-        data, source_sha256=source_sha256, policy=policy, patterns=patterns, received_at=received_at
-    )
+    return ingest_data(data, source_sha256=source_sha256, policy=policy, patterns=patterns, received_at=received_at)
 
 
 def ingest_file(

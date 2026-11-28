@@ -85,16 +85,13 @@ class Diagram:
     def band(self, y, h, number, title, note=""):
         """Franja horizontal de una etapa: se lee de izquierda a derecha."""
         self.parts.append(
-            f'<rect x="20" y="{y}" width="{self.width - 40}" height="{h}" rx="12" '
-            f'fill="#FAFBFC" stroke="#D0D7DE"/>'
+            f'<rect x="20" y="{y}" width="{self.width - 40}" height="{h}" rx="12" fill="#FAFBFC" stroke="#D0D7DE"/>'
         )
         self.parts.append(
             f'<rect x="20" y="{y}" width="150" height="{h}" rx="12" fill="#232F3E"/>'
             f'<rect x="150" y="{y}" width="20" height="{h}" fill="#232F3E"/>'
         )
-        self.text(
-            95, y + h / 2 - (10 if note else 0), f"{number}\n{title}", size=15, weight="bold", color="#FFFFFF"
-        )
+        self.text(95, y + h / 2 - (10 if note else 0), f"{number}\n{title}", size=15, weight="bold", color="#FFFFFF")
         if note:
             self.text(95, y + h / 2 + 30, note, size=11, color="#C9D1D9")
 
@@ -106,9 +103,7 @@ class Diagram:
         )
         lx = x + 10
         if icon:
-            self.parts.append(
-                f'<image href="{_icon_data(icon)}" x="{x + 8}" y="{y + 6}" width="22" height="22"/>'
-            )
+            self.parts.append(f'<image href="{_icon_data(icon)}" x="{x + 8}" y="{y + 6}" width="22" height="22"/>')
             lx = x + 36
         self.text(lx, y + 17, label, size=12, weight="bold", anchor="start", color=color)
 
@@ -138,9 +133,7 @@ class Diagram:
             tx = x + 10 + isz + (w - 10 - isz) / 2
         lines = label.split("\n")
         if bold_first and len(lines) > 1:
-            first = self._text(
-                tx, y + h / 2 - (len(lines) - 1) * 8, [lines[0]], size=13, weight="bold", anchor=anchor
-            )
+            first = self._text(tx, y + h / 2 - (len(lines) - 1) * 8, [lines[0]], size=13, weight="bold", anchor=anchor)
             rest = self._text(tx, y + h / 2 + 9, lines[1:], size=12, anchor=anchor)
             self.parts.append(first + rest)
         else:
@@ -216,9 +209,7 @@ class Diagram:
         for i, (kind, label) in enumerate(items):
             fill, stroke = KINDS[kind]
             ix = x + i * 210
-            self.parts.append(
-                f'<rect x="{ix}" y="{y}" width="22" height="16" rx="4" fill="{fill}" stroke="{stroke}"/>'
-            )
+            self.parts.append(f'<rect x="{ix}" y="{y}" width="22" height="16" rx="4" fill="{fill}" stroke="{stroke}"/>')
             self.text(ix + 30, y + 8, label, size=12, anchor="start")
 
     def render(self) -> str:
@@ -230,11 +221,7 @@ class Diagram:
             f'<rect width="{self.width}" height="{self.height}" fill="#FFFFFF"/>'
         )
         title = self._text(30, 34, self.title, size=22, weight="bold", anchor="start", color="#232F3E")
-        sub = (
-            self._text(30, 62, self.subtitle, size=13, anchor="start", color="#57606A")
-            if self.subtitle
-            else ""
-        )
+        sub = self._text(30, 62, self.subtitle, size=13, anchor="start", color="#57606A") if self.subtitle else ""
         return head + title + sub + "".join(self.parts) + "".join(self.overlay) + "</svg>"
 
     def save(self, path: Path) -> None:

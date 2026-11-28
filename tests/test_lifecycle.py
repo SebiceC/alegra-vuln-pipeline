@@ -86,9 +86,7 @@ def test_reconcile_keeps_known_facts(run_week, ingest_week, inventory, intel, po
 
     store, run = run_week
     week1, _ = run("sample_vulns.json")
-    week2 = verify(
-        ingest_week("rescan_semana2.json"), inventory=inventory, intel_provider=intel, policy=policy
-    )
+    week2 = verify(ingest_week("rescan_semana2.json"), inventory=inventory, intel_provider=intel, policy=policy)
     effective = {d.group_id: d for d in reconcile(week2, store)}
 
     vuln_003 = effective[next(d.group_id for d in week1 if "vuln-003" in d.finding_ids)]
@@ -143,16 +141,12 @@ def test_forbidden_transitions(run_week):
         transition(state, VexStatus.FIXED, actor="human:sebastian", reason="x", at=at)
     with pytest.raises(InvalidTransition):
         transition(state, VexStatus.FIXED, actor="ai", reason="x", at=at)
-    assert (
-        transition(state, VexStatus.FIXED, actor="closure", reason="x", at=at).vex_status is VexStatus.FIXED
-    )
+    assert transition(state, VexStatus.FIXED, actor="closure", reason="x", at=at).vex_status is VexStatus.FIXED
 
 
 def test_sqlite_store_persists_to_disk(tmp_path, ingest_week, inventory, intel, policy):
     path = tmp_path / "state.db"
-    decisions = verify(
-        ingest_week("sample_vulns.json"), inventory=inventory, intel_provider=intel, policy=policy
-    )
+    decisions = verify(ingest_week("sample_vulns.json"), inventory=inventory, intel_provider=intel, policy=policy)
     store = SqliteStore(path)
     apply_decisions(decisions, store, at=AT["sample_vulns.json"])
     store.close()

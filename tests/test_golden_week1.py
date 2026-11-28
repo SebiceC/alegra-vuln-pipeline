@@ -16,9 +16,7 @@ def by_findings(decisions_week1):
 
 def test_ten_groups(decisions_week1):
     assert len(decisions_week1) == 10
-    assert sorted(tuple(g["findings"]) for g in GOLDEN) == sorted(
-        tuple(d.finding_ids) for d in decisions_week1
-    )
+    assert sorted(tuple(g["findings"]) for g in GOLDEN) == sorted(tuple(d.finding_ids) for d in decisions_week1)
 
 
 @pytest.mark.parametrize("expected", GOLDEN, ids=lambda g: "+".join(g["findings"]))

@@ -409,9 +409,7 @@ class VexStatement(BaseModel):
             if self.justification is None:
                 raise ValueError("not_affected exige una justificación VEX de la lista cerrada")
             if not self.verified_by:
-                raise ValueError(
-                    "not_affected exige verificación (verified_by); sin ella es under_investigation"
-                )
+                raise ValueError("not_affected exige verificación (verified_by); sin ella es under_investigation")
         if self.status is VexStatus.AFFECTED and not self.action_statement:
             raise ValueError("affected exige action_statement (remediación, mitigación o aceptación)")
         if self.status is VexStatus.FIXED and not self.verified_by:
@@ -427,6 +425,11 @@ class Decision(BaseModel):
     finding_ids: list[str]
     lane: Lane
     root_cause: str | None = None
+    cve: str | None = None
+    cwe: str | None = None
+    title: str | None = None
+    package_name: str | None = None
+    exposed: bool = False
     # Activos afectados según los hallazgos de ESTE lote (base del cierre por re-escaneo).
     assets: list[str] = Field(default_factory=list)
     images_affected: int | None = None
@@ -481,8 +484,43 @@ class GroupState(BaseModel):
     verified_by: str | None = None  # evidencia del último fixed / not_affected
     history: list[Transition] = Field(default_factory=list)
     ticket_ref: str | None = None
-    accepted_until: date | None = None
     reopen_count: int = 0
+
+    # Lo necesario para reevaluar sin volver a escanear (barrido, F4) y para explicar.
+    cve: str | None = None
+    package_name: str | None = None
+    lane: Lane | None = None
+    owner: str | None = None
+    finding_ids: list[str] = Field(default_factory=list)
+    kev: bool = False
+    epss: float | None = None
+    vex_justification: VexJustification | None = None
+    exposed: bool = False
+    ssvc_inputs: SsvcInputs | None = None
+    ssvc_row: int | None = None
+    autonomy_level: AutonomyLevel = AutonomyLevel.L1
+    human_required_reasons: list[str] = Field(default_factory=list)
+    forensic_triage_required: bool = False
+    last_decision: dict[str, Any] = Field(default_factory=dict)
+
+    # Decisiones humanas (G3).
+    approved_by: str | None = None
+    approved_at: datetime | None = None
+    rejected_reason: str | None = None
+    accepted_until: date | None = None
+    accepted_by: str | None = None
+    acceptance_reason: str | None = None
+    retire_requested_by: str | None = None
+    escalated_to: str | None = None
+    human_decisions: list[HumanDecision] = Field(default_factory=list)
+
+    @property
+    def is_open(self) -> bool:
+        return self.vex_status in (VexStatus.AFFECTED, VexStatus.UNDER_INVESTIGATION)
+
+    @property
+    def needs_human(self) -> bool:
+        return self.autonomy_level in (AutonomyLevel.L2, AutonomyLevel.L3)
 
 
 class HumanDecision(BaseModel):
@@ -580,3 +618,4 @@ class LedgerEntry(BaseModel):
 
 
 ScanBatch.model_rebuild()
+GroupState.model_rebuild()

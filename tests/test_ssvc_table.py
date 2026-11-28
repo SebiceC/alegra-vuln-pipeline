@@ -50,12 +50,6 @@ def test_table_9_rows_used_by_the_challenge():
 def test_table_8_essential_is_always_high_and_minimal_minimal_is_low():
     for wellbeing in PublicWellbeing:
         assert ssvc_cisa.mission_wellbeing(MissionPrevalence.ESSENTIAL, wellbeing) is MissionWellbeing.HIGH
-    assert (
-        ssvc_cisa.mission_wellbeing(MissionPrevalence.MINIMAL, PublicWellbeing.MINIMAL)
-        is MissionWellbeing.LOW
-    )
-    assert (
-        ssvc_cisa.mission_wellbeing(MissionPrevalence.SUPPORT, PublicWellbeing.MINIMAL)
-        is MissionWellbeing.MEDIUM
-    )
+    assert ssvc_cisa.mission_wellbeing(MissionPrevalence.MINIMAL, PublicWellbeing.MINIMAL) is MissionWellbeing.LOW
+    assert ssvc_cisa.mission_wellbeing(MissionPrevalence.SUPPORT, PublicWellbeing.MINIMAL) is MissionWellbeing.MEDIUM
     assert len(ssvc_cisa.TABLE_8) == 9
