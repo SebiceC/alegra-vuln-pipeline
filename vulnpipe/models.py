@@ -246,6 +246,52 @@ class Finding(BaseModel):
     raw: dict[str, Any] = Field(default_factory=dict)
 
 
+class FindingGroup(BaseModel):
+    """Hallazgos que son el mismo problema: mismo CVE (o CWE), paquete y causa raíz."""
+
+    group_id: str  # "G-" + fingerprint[:8]: estable entre ejecuciones
+    fingerprint: str
+    lane: Lane
+    root_cause: str  # repo, imagen base, imagen o grupo de hosts
+    findings: list[Finding]
+    fixed_version: str | None = None
+    inherited: dict[str, str] = Field(default_factory=dict)  # campo → id del hallazgo de origen
+    conflicts: list[str] = Field(default_factory=list)  # campos contradictorios (no se fusionan)
+
+    @property
+    def finding_ids(self) -> list[str]:
+        return [f.id for f in self.findings]
+
+    @property
+    def manipulation_suspected(self) -> bool:
+        return any(f.manipulation_suspected for f in self.findings)
+
+    @property
+    def package(self) -> Package | None:
+        return next((f.package for f in self.findings if f.package), None)
+
+    @property
+    def cve(self) -> str | None:
+        return next((f.cve for f in self.findings if f.cve), None)
+
+
+class AssetContext(BaseModel):
+    """Lo que el inventario dice del grupo. Cuando discrepa del escáner, manda el inventario."""
+
+    assets: list[str]  # ids del inventario relacionados con el grupo
+    in_inventory: bool
+    owner: str
+    owner_source: str  # inventory | lane_policy | default
+    exposed: bool
+    mission: MissionPrevalence
+    auth_required: bool | None
+    self_signup: bool | None
+    in_runtime: bool | None  # None = no hay SBOM para comprobarlo
+    running: bool | None  # tareas corriendo, ejecución programada o instancias
+    sbom_asset: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
 # ---------------------------------------------------------------------------
 # Inventario (NIST 800-53 CM-8) e inteligencia de amenazas
 # ---------------------------------------------------------------------------
@@ -380,7 +426,15 @@ class Decision(BaseModel):
     fingerprint: str
     finding_ids: list[str]
     lane: Lane
+    root_cause: str | None = None
+    # Activos afectados según los hallazgos de ESTE lote (base del cierre por re-escaneo).
+    assets: list[str] = Field(default_factory=list)
+    images_affected: int | None = None
     owner: str
+    kev: bool = False
+    epss: float | None = None
+    clock_start: datetime | None = None  # desde cuándo corre el plazo (ADR-002)
+    inherited: dict[str, str] = Field(default_factory=dict)
     cvss_bte: CvssBte
     ssvc: SsvcResult
     vex: VexStatement
@@ -403,10 +457,11 @@ class Decision(BaseModel):
 
 class Transition(BaseModel):
     ts: datetime
-    actor: str  # pipeline | ai | human:<id>
+    actor: str  # pipeline | closure | ai | human:<id>
     from_status: VexStatus | None
     to_status: VexStatus
     reason: str
+    group_id: str | None = None
 
 
 class GroupState(BaseModel):
@@ -420,6 +475,10 @@ class GroupState(BaseModel):
     due_dates: dict[str, datetime] = Field(default_factory=dict)
     assets_open: list[str] = Field(default_factory=list)
     assets_fixed: list[str] = Field(default_factory=list)
+    images_affected: int | None = None
+    # Persistente: una vez sospechado, solo una persona puede levantar la sospecha.
+    manipulation_suspected: bool = False
+    verified_by: str | None = None  # evidencia del último fixed / not_affected
     history: list[Transition] = Field(default_factory=list)
     ticket_ref: str | None = None
     accepted_until: date | None = None
