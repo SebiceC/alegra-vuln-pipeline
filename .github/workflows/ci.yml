@@ -51,6 +51,10 @@ jobs:
     name: secretos filtrados (gitleaks)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # En pull requests, gitleaks lista los commits del PR por la API: necesita leer PRs (solo lectura).
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
