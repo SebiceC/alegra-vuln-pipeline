@@ -1,6 +1,6 @@
 # ADR-004: Modelo de IA del agente: Claude Sonnet 5.5 con esfuerzo medio (provisional)
 
-- **Estado:** Aceptado provisionalmente — se confirma o se cambia con la corrida comparativa de este ADR
+- **Estado:** Aceptado provisionalmente — se confirma o se cambia con la corrida comparativa de este ADR. Revisión 1 (2026-11-28): validación temporal con la API de Anthropic por el bloqueo de Bedrock; postura de producción
 - **Fecha:** 2026-11-28
 - **Relacionado con:** [ADR-001](0001-autonomia-ssvc-y-condiciones.md) (la IA no baja el riesgo) · [ADR-003](0003-agente-de-triage-forense.md) (agente forense) · `vulnpipe/agent/`
 
@@ -108,6 +108,37 @@ Se publican en `docs/ejemplo-ejecucion-ia/` (salida completa y ledger) y en una 
 - [ ] **Confirmar los precios de Bedrock.** La página de precios de AWS no muestra la tabla de Anthropic en texto (se intentó el 2026-11-28); se confirma en la consola de Bedrock o con la AWS Price List API.
 - [ ] **Revisar la retención de datos de Fable 5.2 en Bedrock** antes de usarlo con datos reales.
 - [x] Quitar `temperature` de las llamadas: estos modelos rechazan valores de muestreo no predeterminados (corregido el 2026-11-28).
+
+## Revisión 1 (2026-11-28): proveedor temporal y postura de producción
+
+### Proveedor temporal: API de Anthropic, solo para validar
+
+**Situación:** al enviar el formulario de caso de uso de Anthropic en Amazon Bedrock, AWS respondió "Your account is not authorized to perform this action" y pidió abrir un caso de soporte. El caso está abierto desde el 2026-11-28. No es un tema de permisos IAM: el bloqueo es de la cuenta.
+
+**Decisión:**
+
+1. Mientras Bedrock no esté habilitado, la validación con un modelo real se hace **en local con la API de Anthropic** (`--llm anthropic`), con el mismo modelo y esfuerzo de este ADR (Sonnet 5.5, `medium`). El núcleo es el mismo que en la nube, así que la prueba valida la lógica del agente.
+2. **Si AWS habilita Bedrock antes de la entrega (2026-11-30)**, el proveedor pasa a `bedrock` y se repite la prueba. Si no, la entrega queda con la API de Anthropic como validación y Bedrock como destino de producción documentado.
+3. La API key la crea y la guarda el responsable del proyecto, solo en la sesión local (`ANTHROPIC_API_KEY`) y con un límite de gasto en la consola de Anthropic. Nunca va en el repositorio, en `.env` ni en una variable de entorno de Lambda.
+4. Los datos que se envían son **sintéticos** (los del reto), así que salir de AWS hacia Anthropic no expone información real. Con datos reales de Alegra, este camino no se usaría.
+
+### Postura de producción
+
+| Proveedor | Dónde se usa | En producción |
+|---|---|---|
+| `bedrock` | Nube | **El único proveedor de IA.** Los datos no salen de la cuenta de AWS |
+| `none` | Nube y local | **Se conserva como interruptor de apagado:** desactiva la IA sin desplegar código (por ejemplo, ante una inyección no contenida o un costo descontrolado). El pipeline sigue en modo determinista |
+| `offline` | Tests, CI y demo local | **Prohibido.** Son respuestas escritas a mano para probar el código que verifica a la IA; no son IA |
+| `anthropic` | Validación local temporal | **No se usa.** Los datos saldrían de AWS |
+
+**Sobre la disponibilidad de Bedrock:** no se asume que esté siempre disponible. Se asume que es **el único** proveedor, y el diseño ya contempla que falle:
+
+- cada llamada que falla queda como `ai_error` en el ledger;
+- si falla el agente completo, el `Catch` de Step Functions sigue sin IA;
+- ninguna decisión de riesgo depende de la IA: los casos Attend y Act van igual a una persona;
+- los grupos sin análisis de IA se vuelven a analizar en el siguiente lote, porque el resultado solo se guarda cuando la verificación lo acepta.
+
+No se agrega un segundo proveedor de respaldo: la única alternativa realista (la API de Anthropic) sacaría los datos de AWS.
 
 ## Consecuencias
 

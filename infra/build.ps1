@@ -32,7 +32,28 @@ if ($WithAi) {
 foreach ($dir in @("vulnpipe", "config", "data")) {
     Copy-Item -Recurse (Join-Path $root $dir) (Join-Path $out $dir)
 }
+# Prompts versionados del agente (vulnpipe/agent/prompts.py los lee desde annexes/prompts/v1).
+New-Item -ItemType Directory -Force (Join-Path $out "annexes") | Out-Null
+Copy-Item -Recurse (Join-Path $root "annexes/prompts") (Join-Path $out "annexes/prompts")
 Get-ChildItem $out -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+
+# Verificación: todo archivo que el código lee por ruta relativa debe estar en el paquete.
+# (Una corrida en la nube falló porque faltaban los prompts: el Catch del agente la absorbió.)
+$required = @(
+    "vulnpipe/handlers/aws.py",
+    "config/policy.yaml",
+    "config/guard_patterns.yaml",
+    "data/inventory.json",
+    "data/mock_threat_intel.json",
+    "data/mock_threat_intel_update.json",
+    "data/ai/offline_responses.json",
+    "data/registry/versions.json",
+    "annexes/prompts/v1/system.md",
+    "annexes/prompts/v1/tasks.md",
+    "pydantic_core"
+)
+$missing = $required | Where-Object { -not (Test-Path (Join-Path $out $_)) }
+if ($missing) { throw ("faltan en el paquete: " + ($missing -join ", ")) }
 
 $size = (Get-ChildItem $out -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("build\lambda listo: {0:N1} MB (límite de Lambda descomprimido: 250 MB)" -f $size)

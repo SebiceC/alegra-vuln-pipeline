@@ -231,6 +231,11 @@ Resources:
                   - s3:GetReplicationConfiguration
                   - s3:GetIntelligentTieringConfiguration
                 Resource: !Sub "arn:${AWS::Partition}:s3:::${Prefix}-*"
+              - Sid: TransformacionSam
+                # La transformación SAM corre con el rol de servicio del stack, no con el del llamador.
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31"
               - Sid: LeerCodigoEmpaquetado
                 Effect: Allow
                 Action: s3:GetObject

@@ -192,6 +192,9 @@ class AnthropicProvider(_MessagesProvider):
     def __init__(self, model_id: str | None = None) -> None:
         import anthropic  # pip install -e .[ai]
 
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            # Falla al crear el proveedor (aviso claro) y no en cada llamada (20 errores silenciosos).
+            raise ProviderError("falta ANTHROPIC_API_KEY en el entorno de esta sesión")
         super().__init__(model_id or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"))
         self._client = anthropic.Anthropic()  # lee ANTHROPIC_API_KEY del entorno
 

@@ -55,7 +55,6 @@ Globals:
   Function:
     Runtime: python3.13
     Architectures: [arm64]
-    CodeUri: ../build/lambda
     MemorySize: 512
     Timeout: 120
     PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${Prefix}-workload-boundary"
@@ -206,6 +205,8 @@ Resources:
     Properties:
       FunctionName: !Sub "${Prefix}-pipeline"
       Description: Recepción, guard, verificación, estado, cierre por re-escaneo (paso 1 de la state machine).
+      # CodeUri en cada función: `aws cloudformation package` no lee Globals.
+      CodeUri: ../build/lambda
       Handler: vulnpipe.handlers.aws.pipeline
       LoggingConfig:
         LogFormat: JSON
@@ -234,6 +235,8 @@ Resources:
     Properties:
       FunctionName: !Sub "${Prefix}-agent"
       Description: Tareas de IA verificadas por código; solo suben el riesgo (OWASP LLM06).
+      # CodeUri en cada función: `aws cloudformation package` no lee Globals.
+      CodeUri: ../build/lambda
       Handler: vulnpipe.handlers.aws.agent
       Timeout: 600
       LoggingConfig:
@@ -270,6 +273,8 @@ Resources:
     Properties:
       FunctionName: !Sub "${Prefix}-evidence"
       Description: Publica report.md, vex.json, tickets, métricas y ledger en el bucket de evidencia.
+      # CodeUri en cada función: `aws cloudformation package` no lee Globals.
+      CodeUri: ../build/lambda
       Handler: vulnpipe.handlers.aws.evidence
       LoggingConfig:
         LogFormat: JSON
@@ -300,6 +305,8 @@ Resources:
     Properties:
       FunctionName: !Sub "${Prefix}-sweep"
       Description: Barrido diario (G4) - plazos, escalamiento, KEV nuevo, aceptaciones vencidas, heartbeat.
+      # CodeUri en cada función: `aws cloudformation package` no lee Globals.
+      CodeUri: ../build/lambda
       Handler: vulnpipe.handlers.aws.sweep
       LoggingConfig:
         LogFormat: JSON
@@ -330,6 +337,8 @@ Resources:
     Properties:
       FunctionName: !Sub "${Prefix}-decision"
       Description: Decisión humana (G3). La identidad sale de la firma IAM de la petición, no del cuerpo.
+      # CodeUri en cada función: `aws cloudformation package` no lee Globals.
+      CodeUri: ../build/lambda
       Handler: vulnpipe.handlers.aws.decision
       Timeout: 30
       LoggingConfig:
