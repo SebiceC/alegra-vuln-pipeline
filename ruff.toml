@@ -11,3 +11,5 @@ select = ["E", "F", "W", "I", "B", "S", "UP"]
 [lint.per-file-ignores]
 # En los tests, assert es la herramienta correcta.
 "tests/**" = ["S101"]
+# Definición de diagramas: líneas con coordenadas y etiquetas largas, más legibles sin cortar.
+"docs/diagramas/**" = ["E501"]
