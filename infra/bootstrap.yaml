@@ -26,10 +26,15 @@ Parameters:
     Type: String
     Default: avp-app
     Description: Único stack que el rol de GitHub puede desplegar.
-  GitHubRepository:
+  GitHubSubjectPrefix:
     Type: String
-    Default: SebiceC/alegra-vuln-pipeline
-    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    Default: "repo:SebiceC@111653598/alegra-vuln-pipeline@1475586927"
+    AllowedPattern: "^repo:[A-Za-z0-9_.-]+(@[0-9]+)?/[A-Za-z0-9_.-]+(@[0-9]+)?$"
+    Description: >-
+      Prefijo del claim "sub" del token OIDC de GitHub. El repo usa el formato inmutable
+      (repo:<dueño>@<id>/<repo>@<id>), que ata la confianza a los IDs numéricos: si el repositorio o
+      la cuenta se renombran o se borran y alguien recrea el mismo nombre, no hereda el acceso.
+      Se obtiene con: gh api repos/<dueño>/<repo>/actions/oidc/customization/sub
   GitHubEnvironment:
     Type: String
     Default: aws-challenge
@@ -477,7 +482,7 @@ Resources:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 # Solo jobs de ESTE repositorio en ESTE environment (que exige tu aprobación).
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepository}:environment:${GitHubEnvironment}"
+                token.actions.githubusercontent.com:sub: !Sub "${GitHubSubjectPrefix}:environment:${GitHubEnvironment}"
       Policies:
         - PolicyName: desplegar-solo-por-cloudformation
           PolicyDocument:
