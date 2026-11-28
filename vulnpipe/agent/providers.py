@@ -205,16 +205,37 @@ class BedrockProvider(_MessagesProvider):
 
 
 class AnthropicProvider(_MessagesProvider):
+    """API de Anthropic. Local: la key viene de ANTHROPIC_API_KEY (solo en la sesión).
+    Nube (Lambda): viene de Secrets Manager (ANTHROPIC_API_KEY_SECRET_ARN) y se pasa directo al
+    cliente: nunca se copia a variables de entorno, logs ni al ledger."""
+
     name = "anthropic"
 
     def __init__(self, model_id: str | None = None) -> None:
         import anthropic  # pip install -e .[ai]
 
-        if not os.environ.get("ANTHROPIC_API_KEY"):
+        api_key = os.environ.get("ANTHROPIC_API_KEY") or self._key_from_secret()
+        if not api_key:
             # Falla al crear el proveedor (aviso claro) y no en cada llamada (20 errores silenciosos).
-            raise ProviderError("falta ANTHROPIC_API_KEY en el entorno de esta sesión")
+            raise ProviderError("falta ANTHROPIC_API_KEY (local) o ANTHROPIC_API_KEY_SECRET_ARN (nube)")
         super().__init__(model_id or os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5"))
-        self._client = anthropic.Anthropic()  # lee ANTHROPIC_API_KEY del entorno
+        self._client = anthropic.Anthropic(api_key=api_key, max_retries=2)
+
+    @staticmethod
+    def _key_from_secret() -> str | None:
+        secret_arn = os.environ.get("ANTHROPIC_API_KEY_SECRET_ARN")
+        if not secret_arn:
+            return None
+        import boto3  # en Lambda viene en el runtime
+
+        try:
+            value = boto3.client("secretsmanager").get_secret_value(SecretId=secret_arn)["SecretString"]
+        except Exception as exc:  # noqa: BLE001 - se informa sin exponer el valor
+            raise ProviderError(f"no se pudo leer la API key desde Secrets Manager: {type(exc).__name__}") from exc
+        try:  # acepta la key sola o {"api_key": "..."}
+            return json.loads(value)["api_key"]
+        except (ValueError, KeyError, TypeError):
+            return value.strip()
 
     def _client_for(self, model: str) -> Any:
         return self._client

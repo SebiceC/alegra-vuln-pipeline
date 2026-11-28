@@ -22,12 +22,11 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 $common = @("--platform", "manylinux2014_aarch64", "--python-version", "3.13", "--implementation", "cp",
             "--only-binary=:all:", "--target", $out, "--quiet")
-& $pip install -r (Join-Path $root "requirements.txt") @common
-if ($LASTEXITCODE -ne 0) { throw "pip falló al instalar requirements.txt" }
-if ($WithAi) {
-    & $pip install "anthropic>=0.40" @common
-    if ($LASTEXITCODE -ne 0) { throw "pip falló al instalar anthropic" }
-}
+# Una sola instalación para que pip resuelva juntas todas las versiones (sin pisar dependencias).
+$packages = @("-r", (Join-Path $root "requirements.txt"))
+if ($WithAi) { $packages += "anthropic>=2.14,<3" }  # proveedores anthropic y bedrock (cliente Mantle)
+& $pip install @packages @common
+if ($LASTEXITCODE -ne 0) { throw "pip falló al instalar las dependencias" }
 
 foreach ($dir in @("vulnpipe", "config", "data")) {
     Copy-Item -Recurse (Join-Path $root $dir) (Join-Path $out $dir)

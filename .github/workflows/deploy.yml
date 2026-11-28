@@ -7,10 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       llm_provider:
-        description: Proveedor de IA en la nube (bedrock solo cuando la cuenta tenga acceso)
+        description: >-
+          Proveedor de IA en la nube. none = sin IA. anthropic = API de Anthropic (temporal, ADR-004 rev. 2).
+          bedrock = solo cuando AWS habilite la cuenta.
         type: choice
-        options: [offline, none, bedrock]
-        default: offline
+        options: [none, anthropic, bedrock]
+        default: none
 
 permissions:
   contents: read
@@ -61,9 +63,9 @@ jobs:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           role-session-name: gha-${{ github.run_id }}
           aws-region: us-east-1
-      - name: Empaquetar (binarios Linux arm64 + verificación de archivos)
+      - name: Empaquetar (binarios Linux arm64, SDK de Anthropic, verificación de archivos)
         shell: pwsh
-        run: ./infra/build.ps1
+        run: ./infra/build.ps1 -WithAi
       - name: Subir artefactos
         run: >-
           aws cloudformation package
@@ -86,6 +88,7 @@ jobs:
           SlackChannelId=${{ vars.SLACK_CHANNEL_ID }}
           GitHubTokenSecretArn=${{ vars.ISSUES_TOKEN_SECRET_ARN }}
           BoardUrl=${{ vars.BOARD_URL }}
+          AnthropicKeySecretArn=${{ vars.ANTHROPIC_KEY_SECRET_ARN }}
           --tags project=alegra-vuln-pipeline environment=challenge owner=sebastian
           data-classification=internal personal-data=no managed-by=cloudformation
           repository=${{ github.repository }} expires-on=2026-12-15

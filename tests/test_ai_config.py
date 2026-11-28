@@ -109,3 +109,40 @@ def test_api_error_body_is_surfaced():
 
     with pytest.raises(ProviderError, match=r"\[invalid_request_error\] credit balance is too low"):
         _Fake(Failing()).complete(task="t", key="k", system="", user="", max_tokens=1)
+
+
+def test_anthropic_key_comes_from_secrets_manager_in_the_cloud(monkeypatch):
+    import sys
+    import types
+
+    from vulnpipe.agent.providers import AnthropicProvider
+
+    seen = {}
+
+    class FakeAnthropic:
+        def __init__(self, api_key, max_retries):
+            seen["api_key"] = api_key
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY_SECRET_ARN", "arn:aws:secretsmanager:us-east-1:1:secret:avp/anthropic-x")
+    sm = types.SimpleNamespace(get_secret_value=lambda SecretId: {"SecretString": "sk-ant-prueba\n"})  # noqa: N803
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda name: sm))
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=FakeAnthropic))
+    AnthropicProvider()
+    assert seen["api_key"] == "sk-ant-prueba"
+    import os
+
+    assert "ANTHROPIC_API_KEY" not in os.environ  # la key no se copia al entorno
+
+
+def test_anthropic_without_key_fails_clearly(monkeypatch):
+    import sys
+    import types
+
+    from vulnpipe.agent.providers import AnthropicProvider
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY_SECRET_ARN", raising=False)
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=object))
+    with pytest.raises(ProviderError, match="ANTHROPIC_API_KEY"):
+        AnthropicProvider()

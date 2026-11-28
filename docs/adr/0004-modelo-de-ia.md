@@ -1,6 +1,6 @@
 # ADR-004: Modelo de IA del agente: Claude Sonnet 5.5 con esfuerzo medio (provisional)
 
-- **Estado:** Aceptado provisionalmente — se confirma o se cambia con la corrida comparativa de este ADR. Revisión 1 (2026-11-28): validación temporal con la API de Anthropic por el bloqueo de Bedrock; postura de producción
+- **Estado:** Aceptado provisionalmente — se confirma o se cambia con la corrida comparativa de este ADR. Revisión 1 (2026-11-28): validación temporal con la API de Anthropic por el bloqueo de Bedrock; postura de producción. Revisión 2 (2026-11-28): API de Anthropic también en la nube, solo en `challenge`
 - **Fecha:** 2026-11-28
 - **Relacionado con:** [ADR-001](0001-autonomia-ssvc-y-condiciones.md) (la IA no baja el riesgo) · [ADR-003](0003-agente-de-triage-forense.md) (agente forense) · `vulnpipe/agent/`
 
@@ -129,7 +129,7 @@ Se publican en `docs/ejemplo-ejecucion-ia/` (salida completa y ledger) y en una 
 | `bedrock` | Nube | **El único proveedor de IA.** Los datos no salen de la cuenta de AWS |
 | `none` | Nube y local | **Se conserva como interruptor de apagado:** desactiva la IA sin desplegar código (por ejemplo, ante una inyección no contenida o un costo descontrolado). El pipeline sigue en modo determinista |
 | `offline` | Tests, CI y demo local | **Prohibido.** Son respuestas escritas a mano para probar el código que verifica a la IA; no son IA |
-| `anthropic` | Validación local temporal | **No se usa.** Los datos saldrían de AWS |
+| `anthropic` | Validación local y nube en `challenge` (temporal, Revisión 2) | **No se usa.** Los datos saldrían de AWS; la plantilla lo impide en `production` |
 
 **Sobre la disponibilidad de Bedrock:** no se asume que esté siempre disponible. Se asume que es **el único** proveedor, y el diseño ya contempla que falle:
 
@@ -139,6 +139,19 @@ Se publican en `docs/ejemplo-ejecucion-ia/` (salida completa y ledger) y en una 
 - los grupos sin análisis de IA se vuelven a analizar en el siguiente lote, porque el resultado solo se guarda cuando la verificación lo acepta.
 
 No se agrega un segundo proveedor de respaldo: la única alternativa realista (la API de Anthropic) sacaría los datos de AWS.
+
+## Revisión 2 (2026-11-28): la API de Anthropic también en la nube (temporal)
+
+**Contexto:** la validación local con Sonnet 5.5 funcionó (ver `docs/ejemplo-ejecucion-ia/`). Para ver el comportamiento del modelo en el flujo real (lotes en S3, Step Functions, issues y Slack) y para la corrida comparativa, el agente de la nube necesita un modelo real. Bedrock sigue bloqueado por AWS.
+
+**Decisión:**
+
+1. En la nube, el parámetro `LlmProvider` acepta **`none`, `anthropic` y `bedrock`**. **`offline` sale de la nube:** las respuestas grabadas son solo para tests, CI y la demo local.
+2. `anthropic` se usa **solo con `Stage=challenge`**. La regla `ProduccionSinIaSimulada` de la plantilla rechaza el despliegue en `production` con cualquier proveedor que no sea `bedrock` o `none`.
+3. La API key vive en **Secrets Manager** (`avp/anthropic-api-key`). Solo la función del agente puede leerla (permiso sobre ese ARN, dentro del boundary `secret:avp/*`), y se pasa directo al cliente: nunca a variables de entorno, logs ni al ledger. La regla `AnthropicNecesitaSuKey` impide desplegar `anthropic` sin el secreto.
+4. **Límites de costo:** tope de llamadas por ejecución de la política (`max_calls_per_run`), IA solo en Attend, Act o manipulación, y límite de gasto mensual en la consola de Anthropic.
+5. **Salida de datos:** los textos de los hallazgos y el código de los repos de ejemplo salen de AWS hacia Anthropic. Se acepta solo porque son **sintéticos** (supuesto S29). Con datos reales de Alegra, el único proveedor es Bedrock.
+6. Cuando AWS habilite Bedrock: se despliega con `LlmProvider=bedrock` y los ARN exactos de los modelos en `BedrockModelArns`, y se elimina el secreto de Anthropic.
 
 ## Consecuencias
 

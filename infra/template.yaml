@@ -32,9 +32,16 @@ Parameters:
     Description: Debe coincidir con el del bootstrap (las condiciones IAM dependen de él).
   LlmProvider:
     Type: String
-    Default: offline
-    AllowedValues: [none, offline, bedrock]
-    Description: offline = respuestas grabadas (sin costo); bedrock solo cuando la cuenta tenga acceso.
+    Default: none
+    AllowedValues: [none, anthropic, bedrock]
+    Description: >-
+      none = sin IA (interruptor de apagado; el pipeline sigue determinista). anthropic = API de
+      Anthropic, temporal mientras Bedrock está bloqueado (los datos sintéticos salen de AWS; ADR-004
+      rev. 2). bedrock = producción. El modo offline (respuestas grabadas) es solo para tests y CI.
+  AnthropicKeySecretArn:
+    Type: String
+    Default: ""
+    Description: ARN del secreto avp/anthropic-api-key (obligatorio si LlmProvider=anthropic).
   BedrockModelArns:
     Type: CommaDelimitedList
     Default: ""
@@ -81,6 +88,11 @@ Parameters:
     Description: URL del GitHub Project (board) para el enlace del resumen.
 
 Rules:
+  AnthropicNecesitaSuKey:
+    RuleCondition: !Equals [!Ref LlmProvider, anthropic]
+    Assertions:
+      - Assert: !Not [!Equals [!Ref AnthropicKeySecretArn, ""]]
+        AssertDescription: Con LlmProvider=anthropic hay que indicar AnthropicKeySecretArn (la key vive en Secrets Manager).
   ProduccionSinIaSimulada:
     # ADR-004 rev. 1: en producción el modo offline (respuestas escritas a mano) está prohibido.
     RuleCondition: !Equals [!Ref Stage, production]
@@ -95,6 +107,9 @@ Conditions:
     - !Not [!Equals [!Ref SlackWorkspaceId, ""]]
     - !Not [!Equals [!Ref SlackChannelId, ""]]
   HasGitHubToken: !Not [!Equals [!Ref GitHubTokenSecretArn, ""]]
+  UseAnthropic: !And
+    - !Equals [!Ref LlmProvider, anthropic]
+    - !Not [!Equals [!Ref AnthropicKeySecretArn, ""]]
   UseBedrock: !And
     - !Equals [!Ref LlmProvider, bedrock]
     - !Not [!Equals [!Join ["", !Ref BedrockModelArns], ""]]
@@ -292,6 +307,9 @@ Resources:
       CodeUri: ../build/lambda
       Handler: vulnpipe.handlers.aws.agent
       Timeout: 600
+      Environment:
+        Variables:
+          ANTHROPIC_API_KEY_SECRET_ARN: !If [UseAnthropic, !Ref AnthropicKeySecretArn, ""]
       LoggingConfig:
         LogFormat: JSON
         LogGroup: !Ref AgentLogGroup
@@ -319,6 +337,13 @@ Resources:
                 Effect: Allow
                 Action: [bedrock:InvokeModel, bedrock-mantle:CreateInference]
                 Resource: !Ref BedrockModelArns
+              - !Ref AWS::NoValue
+            - !If
+              - UseAnthropic
+              - Sid: KeyDeLaApiDeAnthropic
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref AnthropicKeySecretArn
               - !Ref AWS::NoValue
             - Sid: MetricasPropias
               Effect: Allow
