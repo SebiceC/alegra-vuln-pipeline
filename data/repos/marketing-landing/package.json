@@ -8,6 +8,6 @@
   },
   "dependencies": {
     "slug-maker": "^1.2.0",
-    "deep-merge-lite": "2.1.0"
+    "deep-merge-lite": "2.1.1"
   }
 }
