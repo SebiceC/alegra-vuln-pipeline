@@ -16,7 +16,7 @@ Está construido y **desplegado en AWS**: recibe los escaneos, prioriza, abre ti
 | 2 | **Documento de diseño** (2 páginas: las 4 preguntas y la tecnología) | [PDF](docs/Documento-de-diseno-vulnpipe.pdf) · [Word](docs/Documento-de-diseno-vulnpipe.docx) · [web](docs/02-diseno.md) |
 | 3 | **Resultados sobre las 6 vulnerabilidades** (prioridad, acción y por qué) | [PDF](docs/Resultados-6-vulnerabilidades.pdf) · [Word](docs/Resultados-6-vulnerabilidades.docx) |
 | 4 | **Artefacto funcional** | Este repositorio: [cómo probarlo en 2 minutos](#pruébalo-en-2-minutos-sin-credenciales) · [cómo funciona en AWS](#así-funciona-en-aws) |
-| 5 | **Anexos** | [Normas, marcos y sus valores](docs/Anexo-normas-y-valores.pdf) · [Intentos que no funcionaron](annexes/intentos-fallidos.md) · [Prompts del agente](annexes/prompts/v1/) · [Comparativa de modelos de IA](docs/comparativa-modelos/README.md) · [Ejecución con un modelo real](docs/ejemplo-ejecucion-ia/README.md) · [Decisiones de arquitectura (ADR)](docs/adr/) · [Supuestos](docs/supuestos.md) |
+| 5 | **Anexos** | [Normas, marcos y sus valores](docs/Anexo-normas-y-valores.pdf) · [Prompts de la construcción](annexes/conversaciones/README.md) · [Intentos que no funcionaron](annexes/intentos-fallidos.md) · [Prompts del agente](annexes/prompts/v1/) · [Comparativa de modelos de IA](docs/comparativa-modelos/README.md) · [Ejecución con un modelo real](docs/ejemplo-ejecucion-ia/README.md) · [Decisiones de arquitectura (ADR)](docs/adr/) · [Supuestos](docs/supuestos.md) |
 
 ---
 
@@ -155,5 +155,5 @@ scripts/     demo del ciclo completo y comparativa de modelos
 data/        vulnerabilidades del reto, re-escaneos, inventario y repos de ejemplo (ficticios)
 infra/       plantillas de AWS (bootstrap y aplicación) y empaquetado
 tests/       pruebas automatizadas
-annexes/     prompts del agente e intentos que no funcionaron
+annexes/     prompts de la construcción, prompts del agente e intentos que no funcionaron
 ```
