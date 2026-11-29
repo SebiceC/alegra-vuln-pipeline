@@ -1,6 +1,8 @@
 # ADR-004: Modelo de IA del agente: Claude Sonnet 5.5 con esfuerzo medio
 
-- **Estado:** **Aceptado** (2026-11-29), confirmado por la corrida comparativa (sección Resultados). Revisión 1 (2026-11-28): validación temporal con la API de Anthropic por el bloqueo de Bedrock; postura de producción. Revisión 2 (2026-11-28): API de Anthropic también en la nube, solo en `challenge`
+- **Estado:** **Aceptado** (2026-11-29), confirmado por la corrida comparativa (sección Resultados).<br> 
+Revisión 1 (2026-11-28): validación temporal con la API de Anthropic por el bloqueo de Bedrock; postura de producción.<br>
+Revisión 2 (2026-11-28): API de Anthropic también en la nube, solo en `challenge`
 - **Fecha:** 2026-11-28 · aceptado el 2026-11-29
 - **Relacionado con:** [ADR-001](0001-autonomia-ssvc-y-condiciones.md) (la IA no baja el riesgo) · [ADR-003](0003-agente-de-triage-forense.md) (agente forense) · `vulnpipe/agent/`
 

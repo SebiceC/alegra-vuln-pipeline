@@ -28,18 +28,22 @@ def flujo() -> Diagram:
 
     # 1 · Detección ---------------------------------------------------------
     d.band(110, 150, "1", "Detección", "NIST 800-53 RA-5")
-    d.group(190, 120, 600, 130, "Escáneres", color="#546E7A")
-    d.service("insp", 260, 150, "inspector", "Amazon Inspector\nimágenes y EC2")
-    d.service("dep", 410, 150, "github", "Dependabot\ndependencias")
-    d.service("sast", 560, 150, "github", "Semgrep / CodeQL\ncódigo propio")
-    d.service("trivy", 710, 150, "github-actions", "Trivy en el build\nGitHub Actions")
-    d.nodes["scanners"] = Box(190, 111, 600, 130)
-    d.service("sh", 900, 150, "security-hub", "AWS Security Hub\nformato ASFF")
-    d.service("eb", 1070, 150, "eventbridge", "Amazon EventBridge\nregla de hallazgos")
-    d.service("sfn", 1250, 150, "step-functions", "AWS Step Functions\ninicia la ejecución")
-    d.arrow("scanners", "sh")
-    d.arrow("sh", "eb")
+    d.service("scan", 280, 150, "user", "Escáner\nlote JSON del reto")
+    d.service("s3in", 500, 150, "s3", "S3 avp-incoming\nincoming/*.json")
+    d.service("eb", 720, 150, "eventbridge", "Regla EventBridge\nObject Created")
+    d.service("sfn", 940, 150, "step-functions", "Step Functions\ninicia la ejecución")
+    d.arrow("scan", "s3in")
+    d.arrow("s3in", "eb")
     d.arrow("eb", "sfn")
+    d.step(
+        "real",
+        1110,
+        140,
+        "Fuentes reales (siguiente paso):\nInspector, Dependabot y CodeQL\nvía el adaptador ASFF ya construido",
+        kind="neutral",
+        w=370,
+        h=72,
+    )
 
     # 2 · Recepción ---------------------------------------------------------
     d.band(280, 150, "2", "Recepción", "F2 · ISO 30111")
@@ -49,7 +53,7 @@ def flujo() -> Diagram:
     d.step("guard", COL[3], 323, "Guard\ninstrucciones a la IA,\ninvisibles, homoglifos")
     d.step("ok", COL[4], 323, "Hallazgos aceptados\nlistos para verificar")
     d.step("rej", COL[5], 323, "Rechazado con motivo\nqueda en el ledger (6)", kind="evidence")
-    d.arrow("sfn", "adapt", "b", "t", route=[(1250, 270), (295, 270)])
+    d.arrow("sfn", "adapt", "b", "t", route=[(940, 270), (295, 270)])
     d.arrow("adapt", "valid")
     d.arrow("valid", "norm", label="sí")
     d.arrow("norm", "guard")
@@ -64,7 +68,7 @@ def flujo() -> Diagram:
         ("ctx", "Contexto del inventario\ndueño · exposición · SBOM"),
         ("intel", "KEV + EPSS\nexplotación y probabilidad"),
         ("bte", "CVSS v4.0 BTE\nbanda según el entorno"),
-        ("ssvc", "SSVC de CISA\nTrack · Track* · Attend · Act"),
+        ("ssvc", "SSVC de CISA → riesgo\nAct = Critical · Attend = High\nTrack* = Medium · Track = Low"),
         ("plazo", "Plazo con topes\nKEV 14 d · expuesto 3 d"),
     ]
     for i, (key, text) in enumerate(labels):
@@ -76,7 +80,7 @@ def flujo() -> Diagram:
     # 4 · IA y ruteo --------------------------------------------------------
     d.band(610, 150, "4", "IA y ruteo", "F6 · la IA sugiere")
     d.decision("gate", COL[0] + 95, 680, "¿Attend, Act o\nmanipulación?")
-    d.step("agent", COL[1], 648, "Agente de IA\nClaude en Bedrock", kind="ai", icon="bedrock", w=200)
+    d.step("agent", COL[1], 648, "Agente de IA\nClaude Sonnet 5.5\nsin herramientas", kind="ai", icon="bedrock", w=200)
     d.step("check", COL[2] + 10, 648, "Verificación por código\nsolo puede subir el riesgo", w=200)
     d.step("route", COL[3] + 20, 648, "Ruteo\ncarril · dueño ·\nautonomía L1 a L3", w=190)
     d.step(
@@ -104,43 +108,55 @@ def flujo() -> Diagram:
     d.arrow("route", "lanes", "b@0.75", "t", route=[(1007, 770), (307, 770)])
     d.decision("level", 545, 895, "¿Nivel de\nautonomía?", w=150, h=80)
     d.arrow("lanes", "level")
-    d.step("l1", 660, 805, "L1 · Track / Track*\nPR o ticket automático,\nsin merge", w=200)
+    d.step("l1", 660, 805, "L1 · Low / Medium\nel pipeline abre el PR\n(lo escribe el código)", w=200)
+    d.step(
+        "auto",
+        900,
+        805,
+        "Auto-merge si es parche semver\ny el CI obligatorio pasa;\nsi no, lo fusiona el equipo",
+        w=240,
+    )
+    d.step("runbook", 1180, 805, "Runbook del cambio\nse confirma en (6)", kind="evidence", w=190)
     d.step("appr", 660, 920, "L2 · L3\nAprobación humana", kind="human", icon="user", w=200)
-    d.step("merge", 945, 805, "Merge y despliegue\npor el equipo dueño", kind="human", w=200)
+    d.step("team", 900, 890, "Corrige el equipo dueño\nPR, imagen base o AMI", kind="human", w=240, h=52)
     d.step(
         "doc",
-        945,
-        920,
-        "Decisión documentada\naffected + fecha de revisión\nqueda en el ledger (6)",
+        900,
+        950,
+        "Riesgo aceptado con fecha\no retiro · queda en el ledger (6)",
         kind="evidence",
-        w=210,
+        w=240,
+        h=52,
     )
     d.arrow("level", "l1", "r", "l", route=[(640, 895), (640, 836)])
     d.arrow("level", "appr", "r", "l", route=[(640, 895), (640, 951)])
     d.text(634, 862, "L1", size=11, anchor="end")
     d.text(634, 930, "L2 · L3", size=11, anchor="end")
-    d.arrow("l1", "merge")
-    d.arrow("appr", "merge", "r", "l", route=[(900, 951), (900, 836)], label="aprueba")
-    d.arrow("appr", "doc")
-    d.text(902, 975, "acepta riesgo\no retira", size=11)
+    d.arrow("l1", "auto")
+    d.arrow("auto", "runbook")
+    d.arrow("appr", "team", "r", "l", route=[(880, 951), (880, 916)])
+    d.arrow("appr", "doc", "r", "l", route=[(880, 951), (880, 976)])
 
     # 6 · Cierre y evidencia ------------------------------------------------
     d.band(1030, 150, "6", "Cierre", "post-liberación")
-    d.step("rescan", COL[0], 1073, "Re-escaneo\nInspector · Dependabot", icon="inspector", w=200)
+    d.step("rescan", COL[0], 1073, "Re-escaneo\nlote JSON siguiente", icon="s3", w=200)
     d.decision("closed", 545, 1105, "¿Estaba en el alcance\ny ya no aparece?", w=180)
-    d.step("fixed", 690, 1046, "fixed\ncon evidencia del re-escaneo", w=210, h=52)
-    d.step("open", 690, 1112, "Sigue abierto\nvuelve a (3)", kind="neutral", w=210, h=52)
+    d.step("fixed", 690, 1046, "fixed con evidencia del re-escaneo\ny runbook confirmado", w=250, h=52)
+    d.step("open", 690, 1112, "Sigue abierto\nvuelve a (3)", kind="neutral", w=250, h=52)
     d.step(
         "ledger",
-        1030,
+        1000,
         1066,
         "Ledger con hash encadenado\n+ OpenVEX en S3 Object Lock\nNIST 800-53 AU-2 / AU-12",
         kind="evidence",
         icon="s3",
-        w=300,
+        w=290,
         h=78,
     )
-    d.arrow("merge", "rescan", "r", "t", route=[(1170, 836), (1170, 1020), (300, 1020)])
+    d.step("notify", 1320, 1073, "Issue, tablero\ny resumen en Slack", w=170)
+    d.arrow("ledger", "notify")
+    d.arrow("runbook", "rescan", "r", "t", route=[(1400, 837), (1400, 1020), (300, 1020)])
+    d.arrow("team", "rescan", "r", "t", route=[(1400, 916), (1400, 1020), (300, 1020)])
     d.arrow("rescan", "closed")
     d.arrow("closed", "fixed", "r", "l", route=[(660, 1105), (660, 1072)])
     d.arrow("closed", "open", "r", "l", route=[(660, 1105), (660, 1138)])
@@ -161,7 +177,8 @@ def flujo() -> Diagram:
     d.step("reval", 435, 1243, "Reevaluación\nvuelve a (3)", kind="neutral", w=150)
     d.arrow("sweep", "reval")
     d.step("kev", 640, 1243, "CVE en KEV\n+ impacto total", w=150)
-    d.step("forensic", 830, 1243, "Triage forense\nel agente investiga", kind="ai", icon="bedrock", w=200)
+    d.step("forensic", 830, 1243, "Triage forense (L3)\nlo hace una persona", kind="human", icon="user", w=200)
+    d.text(930, 1330, "Agente forense: diseñado en ADR-003, no construido", size=11, color="#57606A")
     d.decision("ind", 1135, 1275, "¿Indicios de\ncompromiso?", w=150, h=76)
     d.step("ir", 1255, 1212, "Escala a incidente\nNIST SP 800-61r3", kind="human", w=230, h=52)
     d.step("sign", 1255, 1282, 'Una persona firma\n"sin indicios"', kind="human", icon="user", w=230, h=52)
@@ -175,7 +192,7 @@ def flujo() -> Diagram:
     # 8 · Aprendizaje -------------------------------------------------------
     d.band(1370, 140, "8", "Aprendizaje", "cada caso, una regla")
     d.step("case", COL[0], 1408, "Caso resuelto\npor una persona", kind="evidence", w=190)
-    d.step("propose", 435, 1408, "La IA propone\nregla o runbook", kind="ai", icon="bedrock", w=200)
+    d.step("propose", 435, 1408, "La IA propone\nuna regla", kind="ai", icon="bedrock", w=200)
     d.step("approve", 680, 1408, "Una persona\naprueba la regla", kind="human", icon="user", w=200)
     d.step("active", 925, 1408, "Regla activa\nse aplica en (3)", w=190)
     d.step(
@@ -194,95 +211,107 @@ def flujo() -> Diagram:
 
 def aws() -> Diagram:
     d = Diagram(
-        1560,
-        1030,
+        1620,
+        1095,
         "② Arquitectura en AWS",
-        "Un solo núcleo de código (vulnpipe) corre igual en local y en Lambda. Se lee de izquierda a derecha.",
+        "Solo lo desplegado: 3 buckets S3, 5 Lambdas, 1 Step Functions, DynamoDB, SNS, SQS y 5 alarmas. Se lee de izquierda a derecha.",
     )
     d.legend(30, 84)
-    d.group(190, 110, 1150, 900, "AWS Cloud · us-east-1", color="#232F3E")
+    d.group(190, 110, 1190, 955, "AWS Cloud · us-east-1 · stacks avp-bootstrap y avp-app", color="#232F3E")
 
-    # Fila 1: flujo principal ---------------------------------------------------
-    d.service("gh", 95, 300, "github", "GitHub\nSCA y SAST")
-    d.service("insp", 270, 150, "inspector", "Amazon Inspector")
-    d.service("sh", 270, 300, "security-hub", "AWS Security Hub\nASFF")
-    d.service("s3in", 270, 420, "s3", "S3 incoming\ndemo del reto")
-    d.service("eb", 430, 300, "eventbridge", "Amazon EventBridge\nregla")
-    d.arrow("insp", "sh", "b", "t")
-    d.arrow("gh", "sh", dashed=True, label="planeado")
-    d.arrow("sh", "eb")
-    d.arrow("s3in", "eb", "r", "b", route=[(430, 446)])
+    # Fila 1: lote -> S3 -> regla -> Step Functions -> salidas ------------------
+    d.service("scan", 95, 380, "user", "Lote del escáner\nJSON (aws s3 cp)")
+    d.service("s3in", 270, 380, "s3", "S3 avp-incoming\nincoming/*.json\nse borra a 7 días")
+    d.service("rule", 420, 380, "eventbridge", "Regla EventBridge\navp-incoming-batch\nObject Created")
+    d.arrow("scan", "s3in")
+    d.arrow("s3in", "rule")
+
+    d.service("llm", 905, 135, "bedrock", "Claude Sonnet 5.5\nBedrock (destino) ·\nAPI Anthropic (temporal)")
+    d.step(
+        "secrets",
+        1000,
+        142,
+        "Secrets Manager\nclave IA · 2 tokens GitHub",
+        kind="evidence",
+        w=170,
+        h=56,
+        bold_first=True,
+    )
 
     d.group(
-        520,
-        140,
-        640,
-        372,
-        "AWS Step Functions · una etapa por fase ISO/IEC 30111",
-        color="#CD2264",
-        dashed=False,
-        icon="step-functions",
+        500, 270, 670, 300, "Step Functions · avp-pipeline-sm", color="#CD2264", dashed=False, icon="step-functions"
     )
-    d.nodes["sfn"] = Box(520, 140, 640, 372)  # centro vertical alineado con EventBridge
-    fns = [
-        ("ingest", "IngestFn\nrecepción y guard"),
-        ("verify", "VerifyFn\nSSVC y plazos"),
-        ("closure", "ClosureFn\ncierre"),
-        ("agentfn", "AgentFn\nIA con fallback"),
-        ("evid", "EvidenceFn\nledger y tickets"),
-    ]
-    for i, (key, label) in enumerate(fns):
-        d.service(key, 580 + i * 125, 300, "lambda", label)
-        if i:
-            d.arrow(fns[i - 1][0], key)
-    d.arrow("eb", "ingest")
-    d.service("bedrock", 955, 190, "bedrock", "Amazon Bedrock\nClaude + Guardrails")
-    d.arrow("agentfn", "bedrock", "t", "b", label="InvokeModel · 1 modelo")
+    d.nodes["sfn"] = Box(500, 270, 670, 300)
+    d.service("pipe", 580, 380, "lambda", "avp-pipeline\nrecepción, SSVC,\nplazos y cierre")
+    d.decision("needai", 735, 406, "¿necesita IA?\n(Act / Attend)", w=130, h=76)
+    d.service("agentfn", 905, 380, "lambda", "avp-agent\nanálisis de IA\nverificado por código")
+    d.service("evid", 1085, 380, "lambda", "avp-evidence\nledger, VEX, issues,\nPR y resumen")
+    d.arrow("rule", "pipe", label="inicia")
+    d.arrow("pipe", "needai")
+    d.arrow("needai", "agentfn", label="sí")
+    d.arrow("agentfn", "evid")
+    d.arrow("needai", "evid", "b", "b", label="no · o si la IA falla", route=[(735, 545), (1085, 545)])
+    d.arrow("agentfn", "llm", "t", "b", label="1 modelo")
+    d.arrow("evid", "secrets", "t", "b", dashed=True)
 
-    # Salidas a la derecha.
-    d.service("s3ev", 1250, 150, "s3", "S3 evidencia\nObject Lock")
-    d.service("sns", 1250, 300, "sns", "Amazon SNS\navisos Act / Attend")
-    d.service("issues", 1450, 420, "github", "GitHub Issues / PRs\nGitHub App mínima")
-    d.arrow("evid", "s3ev", "r", "l", route=[(1190, 326), (1190, 176)])
+    # Salidas.
+    d.service("s3ev", 1290, 150, "s3", "S3 avp-evidence\nObject Lock: ledger,\nVEX, runbooks, estado")
+    d.service("sns", 1290, 380, "sns", "SNS avp-alerts\nresumen y alarmas")
+    d.step("slack", 1440, 374, "Slack\n#vulnpipe-alertas", kind="evidence", w=165, h=64, bold_first=True)
+    d.arrow("sns", "slack", label="Chatbot")
+    d.service("issues", 1520, 480, "github", "GitHub Issues\ny tablero (Projects)")
+    d.service(
+        "pr", 1520, 590, "github-actions", "PR de corrección\nCI obligatorio → auto-merge\n(parche semver, Low/Medium)"
+    )
+    d.text(1520, 712, "Al fusionarse, la corrida siguiente\nlo registra como runbook en S3", size=11, color="#57606A")
+    d.arrow("evid", "s3ev", "r", "l", route=[(1195, 406), (1195, 176)])
     d.arrow("evid", "sns")
-    d.arrow("evid", "issues", "r", "l", route=[(1190, 326), (1190, 446)])
+    d.arrow("evid", "issues", "r", "l", route=[(1195, 406), (1195, 506)])
+    d.arrow("evid", "pr", "r", "l", route=[(1195, 406), (1195, 616)])
 
-    # Fila 2: decisiones humanas y operación diaria convergen en el estado ------
-    d.service("sec", 95, 570, "user", "Equipo de\nseguridad")
-    d.group(210, 535, 350, 150, "Decisiones humanas", color="#B71C1C")
-    d.service("role", 300, 570, "iam", "Rol IAM\naprobadores")
-    d.service("decision", 470, 570, "lambda", "DecisionFn\nidentidad del llamador")
+    # Fila 2: decisiones humanas y barrido diario convergen en el estado --------
+    d.service("sec", 95, 640, "user", "Equipo de\nseguridad")
+    d.group(210, 605, 350, 150, "Decisiones humanas", color="#B71C1C")
+    d.service("role", 300, 640, "iam", "Rol IAM\naprobadores")
+    d.service("decision", 470, 640, "lambda", "avp-decision\nFunction URL (IAM)")
     d.arrow("sec", "role")
-    d.arrow("role", "decision")
+    d.arrow("role", "decision", label="SigV4")
 
-    d.group(210, 700, 350, 150, "Operación diaria", color="#546E7A")
-    d.service("sched", 300, 735, "eventbridge-scheduler", "EventBridge Scheduler\ndiario")
-    d.service("sweep", 470, 735, "lambda", "SweepFn\nplazos · KEV · heartbeat")
+    d.group(210, 770, 350, 150, "Operación diaria", color="#546E7A")
+    d.service("sched", 300, 805, "eventbridge-scheduler", "Scheduler\navp-sweep-daily · 6 a. m.")
+    d.service("sweep", 470, 805, "lambda", "avp-sweep\nplazos, KEV, PR y aviso")
     d.arrow("sched", "sweep")
 
-    d.service("ddb", 840, 652, "dynamodb", "Amazon DynamoDB\nestado por grupo")
+    d.service("ddb", 835, 722, "dynamodb", "DynamoDB avp-state\nestado por caso y lock")
     d.arrow("sfn", "ddb", "b", "t")
-    d.arrow("decision", "ddb", "r", "l", route=[(700, 596), (700, 678)])
-    d.arrow("sweep", "ddb", "r", "l", route=[(700, 761), (700, 678)])
+    d.arrow("decision", "ddb", "r", "l", route=[(700, 666), (700, 748)])
+    d.arrow("sweep", "ddb", "r", "l", route=[(700, 831), (700, 748)])
 
-    d.group(990, 590, 330, 160, "Observabilidad", color="#546E7A")
-    d.service("dlq", 1120, 630, "sqs", "Amazon SQS\ncola de errores")
-    d.service("cw", 1260, 630, "cloudwatch", "CloudWatch\nalarmas y logs")
-    d.arrow("sfn", "dlq", "b@0.9375", "t", dashed=True, label="errores")
+    d.group(1000, 660, 360, 210, "Observabilidad", color="#546E7A")
+    d.service("dlq", 1100, 700, "sqs", "SQS avp-dlq\neventos no entregados")
+    d.service("cw", 1270, 700, "cloudwatch", "CloudWatch\n5 alarmas → SNS")
     d.arrow("dlq", "cw")
+    d.text(
+        1180,
+        830,
+        "La cola recibe lo que la regla y el Scheduler\nno logran entregar. Alarmas: pipeline, cola,\nagente, errores de IA y notificaciones",
+        size=11,
+        color="#57606A",
+    )
 
     # Fila 3: despliegue --------------------------------------------------------
-    d.service("gha", 95, 895, "github-actions", "GitHub Actions\nCI y despliegue")
-    d.group(210, 870, 1110, 125, "Despliegue sin llaves de larga duración", color="#546E7A")
-    d.service("oidc", 400, 895, "iam", "IAM OIDC\nrol de despliegue")
-    d.service("cfn", 650, 895, "cloudformation", "AWS CloudFormation\nplantilla SAM")
-    d.service("trail", 900, 895, "cloudtrail", "AWS CloudTrail\nauditoría de la cuenta")
-    d.arrow("gha", "oidc")
-    d.arrow("oidc", "cfn")
+    d.service("gha", 95, 965, "github-actions", "GitHub Actions\ndeploy.yml")
+    d.group(210, 940, 1150, 110, "Despliegue sin llaves de larga duración", color="#546E7A")
+    d.service("oidc", 400, 965, "iam", "IAM OIDC\navp-github-deploy")
+    d.service("s3art", 650, 965, "s3", "S3 avp-artifacts\npaquete de las Lambdas")
+    d.service("cfn", 900, 965, "cloudformation", "CloudFormation\nplantilla SAM · avp-app")
+    d.arrow("gha", "oidc", label="con aprobación")
+    d.arrow("oidc", "s3art", label="sube")
+    d.arrow("s3art", "cfn", label="despliega")
     d.text(
-        1140,
-        930,
-        "Mínimo privilegio (AC-6):\nun rol por función; solo AgentFn\ninvoca Bedrock, sobre un modelo",
+        1170,
+        995,
+        "Mínimo privilegio (AC-6): un rol por\nLambda, todos con el límite\navp-workload-boundary",
         size=11,
         color="#57606A",
     )
@@ -294,7 +323,7 @@ def agente() -> Diagram:
         1560,
         820,
         "③ Arquitectura del agente de IA",
-        "El LLM sugiere, el código decide. Arriba, el recorrido de izquierda a derecha; abajo, las herramientas y los puntos humanos.",
+        "El LLM sugiere, el código decide. Arriba, el recorrido de izquierda a derecha; abajo, los datos que recibe y los puntos humanos.",
     )
     d.legend(30, 84)
 
@@ -309,12 +338,12 @@ def agente() -> Diagram:
         w=200,
         h=78,
     )
-    d.service("llm", 720, 183, "bedrock", "Claude en\nAmazon Bedrock")
+    d.service("llm", 720, 183, "bedrock", "Claude Sonnet 5.5\nBedrock o\nAPI de Anthropic")
     d.step(
         "tasks",
         810,
         119,
-        "Tareas\n· Clasificador de inyecciones\n· Reachability\n· Contraste de fuentes\n· Borrador de corrección\n· Resumen para el equipo\n· Aprendizaje de reglas\n· Triage forense (opcional)",
+        "Tareas\n· Clasificador de inyecciones\n· Reachability\n· Contraste de fuentes\n· Borrador de corrección\n· Resumen para el equipo\n· Aprendizaje de reglas",
         kind="ai",
         w=230,
         h=180,
@@ -342,17 +371,16 @@ def agente() -> Diagram:
     d.step("offline", 220, 340, "Modo determinista\nmismo resultado, sin IA", w=190, h=56)
     d.arrow("gate", "offline", "b", "t", label="no")
 
-    # Herramientas: solo lectura.
-    d.group(430, 420, 560, 170, "Herramientas · solo lectura", color="#B8860B")
-    d.service("t1", 510, 465, "github", "read_file\nrepo del servicio")
-    d.service("t2", 640, 465, "security-hub", "advisories\nOSV · NVD")
-    d.service("t3", 770, 465, "s3", "registry\nversiones publicadas")
-    d.service("t4", 910, 465, "cloudtrail", "logs (forense)\nCloudTrail · ALB · WAF")
-    d.nodes["tools"] = Box(430, 420, 560, 170)
-    d.arrow("llm", "tools", "b", "t@0.518", label="consulta")
+    # Datos: los reúne el pipeline y van en el prompt; la IA no consulta nada por su cuenta.
+    d.group(430, 420, 560, 135, "Datos que entrega el pipeline · la IA no ejecuta nada", color="#B8860B")
+    d.step("t1", 445, 470, "Archivos del repo\npara citar archivo:línea", kind="neutral", w=170, h=64)
+    d.step("t2", 625, 470, "Advisory OSV\npara contrastar fuentes", kind="neutral", w=170, h=64)
+    d.step("t3", 805, 470, "Versiones del registro\npara la versión corregida", kind="neutral", w=175, h=64)
+    d.nodes["tools"] = Box(430, 420, 560, 135)
+    d.arrow("tools", "prompt", "t@0.178", "b", label="como untrusted_data")
 
     # Puntos humanos.
-    d.group(1030, 420, 500, 250, "Puntos humanos", color="#B71C1C")
+    d.group(1030, 420, 500, 190, "Puntos humanos", color="#B71C1C")
     d.step("rule", 1045, 460, "Regla propuesta", kind="ai", w=150, h=48)
     d.step(
         "approve",
@@ -364,12 +392,17 @@ def agente() -> Diagram:
         w=290,
         h=48,
     )
-    d.step("for", 1045, 530, "Triage forense", kind="ai", w=150, h=48)
-    d.step("esc", 1225, 530, "Con indicios: escala\na incidente sin esperar", w=290, h=48)
-    d.step("sign", 1225, 600, "Sin indicios: una persona firma", kind="human", icon="user", w=290, h=48)
+    d.step(
+        "for",
+        1045,
+        540,
+        "KEV + impacto total: triage forense por una persona (L3)",
+        kind="human",
+        icon="user",
+        w=470,
+        h=56,
+    )
     d.arrow("rule", "approve")
-    d.arrow("for", "esc")
-    d.arrow("for", "sign", "b", "l", route=[(1120, 624)])
     d.arrow(
         "verify",
         "rule",
@@ -377,14 +410,14 @@ def agente() -> Diagram:
         "t@0.8",
         route=[(1149, 395), (1165, 395)],
         dashed=True,
-        label="aprendizaje y forense",
+        label="aprendizaje",
     )
 
     d.step(
         "nolimits",
         30,
         700,
-        "Sin herramientas de merge, deploy ni cierre (OWASP LLM06) · datos externos siempre como no confiables (LLM01) · salida validada (LLM05) · citas verificables (LLM09)",
+        "Sin herramientas: no ejecuta, no fusiona, no despliega ni cierra (OWASP LLM06) · datos externos siempre como no confiables (LLM01) · salida validada (LLM05) · citas verificables (LLM09)",
         kind="human",
         w=1500,
         h=56,

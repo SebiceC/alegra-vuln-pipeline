@@ -28,7 +28,7 @@ De la detección al cierre o a la decisión documentada. Cada franja es una etap
 | Aprobar merge, rebuild o mitigación | Attend y Act (L2) | CISA SSVC: atención de supervisión; [ADR-001](adr/0001-autonomia-ssvc-y-condiciones.md) |
 | Aceptar riesgo, retirar activo, confirmar `not_affected` sin verificación, reiniciar flota | Siempre (L3) | ADR-001: acciones irreversibles o que bajan el riesgo |
 | Revisar sospecha de manipulación | Siempre (L3) | OWASP LLM01 |
-| Firmar "sin indicios de compromiso" | Triage forense (L3) | [ADR-003](adr/0003-agente-de-triage-forense.md): el agente puede escalar, no descartar |
+| Firmar "sin indicios de compromiso" | Triage forense (L3) | Hoy lo hace una persona. El agente forense está diseñado en [ADR-003](adr/0003-agente-de-triage-forense.md) (podría escalar, nunca descartar), no construido |
 | Activar una regla aprendida | Siempre | La IA propone, una persona aprueba |
 
 ---
@@ -41,11 +41,12 @@ Un solo núcleo de código (`vulnpipe`) corre igual en local (CLI) y en Lambda.
 
 | Control | Cómo se aplica |
 |---|---|
-| Mínimo privilegio (NIST 800-53 AC-6) | Un rol IAM por función; solo `AgentFn` invoca Bedrock y sobre un único modelo; `DecisionFn` solo la puede invocar el rol de aprobadores |
-| Auditoría (AU-2 / AU-12) | Ledger con hash encadenado en S3 con Object Lock; versión de política y de prompt en cada entrada; CloudTrail |
-| Sin llaves de larga duración | GitHub Actions despliega con OIDC |
-| Datos sensibles | Bedrock dentro de la cuenta: el código y los datos no salen de AWS |
-| Falla silenciosa | Cola de errores (SQS) y alarmas en CloudWatch; heartbeat por fuente en el barrido diario |
+| Mínimo privilegio (NIST 800-53 AC-6) | Un rol IAM por función, todos con límite de permisos; solo `AgentFn` llama al modelo, y a uno solo; `DecisionFn` es una Function URL con autenticación IAM: solo la invoca el rol de aprobadores |
+| Auditoría (AU-2 / AU-12) | Ledger con hash encadenado en S3 con Object Lock; versión de política y de prompt en cada entrada |
+| Sin llaves de larga duración | GitHub Actions despliega con OIDC y con aprobación del environment; los tokens de GitHub y la clave de la IA viven en Secrets Manager |
+| Datos sensibles | Destino: Bedrock, dentro de la cuenta, para que el código y los datos no salgan de AWS. Hoy, de forma temporal y solo en `challenge`, la API de Anthropic ([ADR-004](adr/0004-modelo-de-ia.md), supuesto S29) |
+| Falla silenciosa | Cola de errores (SQS) y 5 alarmas en CloudWatch que llegan a Slack por SNS; heartbeat por fuente en el barrido diario |
+| Cambios automáticos acotados | El PR de corrección lo escribe el código, no la IA; se fusiona solo si es parche semver de riesgo Low o Medium y el CI obligatorio pasa; cada fusión queda como runbook ([ADR-001 rev. 3](adr/0001-autonomia-ssvc-y-condiciones.md)) |
 
 ---
 
@@ -59,7 +60,7 @@ Principio: **el LLM sugiere, el código decide.** El agente investiga lo que hoy
 |---|---|---|
 | Inyección de prompt indirecta (advisories, logs) | Datos en `untrusted_data`, guard, clasificador aislado; el agente no puede bajar el riesgo | OWASP LLM01 · NIST AI 600-1 |
 | Salida insegura | Esquema validado; markdown y enlaces escapados; nunca se ejecutan comandos generados | OWASP LLM05 |
-| Agencia excesiva | Herramientas solo de lectura; sin merge, deploy ni cierre | OWASP LLM06 · AC-6 |
+| Agencia excesiva | Sin herramientas: el pipeline le entrega los datos en el prompt; la IA no ejecuta, no fusiona, no despliega ni cierra | OWASP LLM06 · AC-6 |
 | Confabulación | Citas verificables; versiones contra el registro | OWASP LLM09 |
 | Costo o avalancha | Solo Attend, Act o manipulación; límite de llamadas; modo determinista al superarlo | NIST AI 600-1 |
 
@@ -78,11 +79,11 @@ Cada transición queda en el ledger con su actor. Las que no aparecen se rechaza
 | Hallazgo | Recorrido |
 |---|---|
 | vuln-001 | Recepción → SSVC Attend → tope de 3 días → la IA confirma reachability → PR → una persona aprueba → re-escaneo → `fixed` |
-| vuln-002 | Recepción → Track → el SBOM verifica la ausencia → `not_affected` (`component_not_present`) → PR de bump sin merge automático |
+| vuln-002 | Recepción → Track → el SBOM verifica la ausencia → `not_affected` (`component_not_present`) → se cierra sin corrección |
 | vuln-003 | Recepción → **el guard marca manipulación** → Attend + L3 → la IA contrasta fuentes y encuentra la contradicción → seguridad revisa → `under_investigation` |
 | vuln-004 + 005 | Consolidadas por la imagen base → Attend → carril SO en contenedor → Plataforma reconstruye → re-escaneo parcial (30 de 38) → sigue `affected` |
 | vuln-006 | Track → L3 → una persona acepta el riesgo o retira la imagen → `affected` con fecha de revisión |
-| vuln-008 | KEV → Act → **triage forense** → el agente investiga → una persona firma o se escala a incidente |
+| vuln-008 | KEV → Act → **triage forense** por una persona (L3) → firma "sin indicios" o se escala a incidente |
 
 ---
 
