@@ -123,7 +123,7 @@ def _open_fix_prs(store: DynamoStore, ledger: Ledger, ws, repo: str | None, *, n
     secret = os.environ.get("GITHUB_PR_TOKEN_SECRET_ARN")
     if not repo or not secret:
         return 0
-    from vulnpipe.remediate import GitHubPullRequests, describe, open_fix_prs, record_merges
+    from vulnpipe.remediate import GitHubPullRequests, describe, ensure_auto_merge, open_fix_prs, record_merges
     from vulnpipe.runbooks import RunbookBook
     from vulnpipe.tickets import UrllibGitHubClient
 
@@ -138,6 +138,9 @@ def _open_fix_prs(store: DynamoStore, ledger: Ledger, ws, repo: str | None, *, n
             if r.created:
                 ledger.append("fix_pr_opened", ts=now, actor="pipeline", group_id=r.state.group_id,
                               payload={"url": r.url, "auto_merge": r.auto_merge})  # fmt: skip
+        if auto:
+            for url in ensure_auto_merge(store.all(), prs):
+                ledger.append("fix_pr_auto_merge_enabled", ts=now, actor="pipeline", payload={"url": url})
         # Lo que se fusionó (pasó el CI) queda como runbook para la próxima vez.
         book = RunbookBook(ws.output("runbooks.json"))
         for rb in record_merges(store.all(), prs, book, ecosystems=ecosystems):

@@ -10,7 +10,15 @@ from pathlib import Path
 import pytest
 
 from vulnpipe.cli import main
-from vulnpipe.remediate import GitHubPullRequests, change_type, eligibility, open_fix_prs, plan_fix, record_merges
+from vulnpipe.remediate import (
+    GitHubPullRequests,
+    change_type,
+    eligibility,
+    ensure_auto_merge,
+    open_fix_prs,
+    plan_fix,
+    record_merges,
+)
 from vulnpipe.runbooks import RunbookBook, render
 from vulnpipe.state import SqliteStore
 
@@ -168,3 +176,17 @@ def test_issue_shows_the_runbook_for_the_same_package(states, tmp_path):
                      merged_at=datetime(2026, 12, 11), merged_automatically=True))  # fmt: skip
     ticket = next(t for t in build_tickets(list(states.values()), runbooks=book) if t.group_id == "G-b070b7d0")
     assert "Runbook RB-slug-maker-1.2.1" in ticket.body and "ya funcionó" in ticket.body
+
+
+def test_auto_merge_is_enabled_later_on_an_already_open_pr(states, repos):
+    """Regresión real (2026-11-29): el PR se abrió sin auto-merge (rama sin proteger); al habilitarlo,
+    la corrida siguiente debe activarlo aunque el caso ya tenga `fix_pr` guardado."""
+    gh = FakeGitHub()
+    prs = GitHubPullRequests(gh, "o/r")
+    first = open_fix_prs(list(states.values()), prs, repos_dir=repos, registry=REGISTRY, auto_merge=False)
+    saved = [r.state for r in first]  # el estado ya guarda fix_pr
+    for pr in gh.prs:
+        pr["state"] = "open"
+    assert open_fix_prs(saved, prs, repos_dir=repos, registry=REGISTRY, auto_merge=True) == []  # ya no califican
+    assert sorted(ensure_auto_merge(saved, prs)) == sorted(r.url for r in first)  # pero el auto-merge se activa
+    assert ensure_auto_merge(saved, prs) == []  # idempotente

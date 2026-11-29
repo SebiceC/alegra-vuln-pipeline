@@ -246,6 +246,27 @@ def open_fix_prs(
     return results
 
 
+def ensure_auto_merge(states: list[GroupState], prs: GitHubPullRequests) -> list[str]:
+    """Activa el auto-merge en PR de corrección YA abiertos que son cambio estándar (parche semver).
+
+    Caso típico: el PR se abrió antes de proteger la rama (AUTO_MERGE_ENABLED=false) y luego se
+    habilitó. `open_fix_prs` ya no los considera (el caso tiene `fix_pr`), así que se revisan aquí.
+    """
+    enabled = []
+    for state in states:
+        d = state.last_decision
+        if not state.is_open or not state.fix_pr:
+            continue
+        if change_type(d.get("package_version") or "", d.get("fixed_version") or "") != "patch":
+            continue
+        pr = prs.get(state.fix_pr)
+        if pr.get("state") != "open" or pr.get("merged") or pr.get("auto_merge"):
+            continue
+        prs.enable_auto_merge(pr)
+        enabled.append(state.fix_pr)
+    return enabled
+
+
 def record_merges(states: list[GroupState], prs: GitHubPullRequests, book, *, ecosystems: dict[str, str]) -> list:
     """PR de corrección fusionados → runbook. Casos ya `fixed` con runbook → runbook confirmado."""
     from vulnpipe.runbooks import Runbook
