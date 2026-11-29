@@ -1,7 +1,7 @@
-# ADR-004: Modelo de IA del agente: Claude Sonnet 5.5 con esfuerzo medio (provisional)
+# ADR-004: Modelo de IA del agente: Claude Sonnet 5.5 con esfuerzo medio
 
-- **Estado:** Aceptado provisionalmente — se confirma o se cambia con la corrida comparativa de este ADR. Revisión 1 (2026-11-28): validación temporal con la API de Anthropic por el bloqueo de Bedrock; postura de producción. Revisión 2 (2026-11-28): API de Anthropic también en la nube, solo en `challenge`
-- **Fecha:** 2026-11-28
+- **Estado:** **Aceptado** (2026-11-29), confirmado por la corrida comparativa (sección Resultados). Revisión 1 (2026-11-28): validación temporal con la API de Anthropic por el bloqueo de Bedrock; postura de producción. Revisión 2 (2026-11-28): API de Anthropic también en la nube, solo en `challenge`
+- **Fecha:** 2026-11-28 · aceptado el 2026-11-29
 - **Relacionado con:** [ADR-001](0001-autonomia-ssvc-y-condiciones.md) (la IA no baja el riesgo) · [ADR-003](0003-agente-de-triage-forense.md) (agente forense) · `vulnpipe/agent/`
 
 ## Contexto
@@ -49,12 +49,12 @@ Precios por millón de tokens en la API de Anthropic (referencia del 3-nov-2026)
 
 ## Decisión
 
-1. **Modelo por defecto provisional: Claude Sonnet 5.5 con esfuerzo `medium`**, para todas las tareas del agente.
+1. **Modelo por defecto: Claude Sonnet 5.5 con esfuerzo `medium`**, para todas las tareas del agente. Elegido primero como hipótesis y **confirmado con la medición** (ver Resultados).
    - **Por qué Sonnet:** es fuerte en las tareas que más valor aportan (reachability y contraste), con un costo moderado y un solo comportamiento que validar y auditar.
-   - **Por qué esfuerzo `medium`:** el predeterminado de Sonnet 5.5 es `high`. Las tareas son cortas, acotadas por un esquema y verificadas por código; menos razonamiento reduce tokens de salida (la mayor parte del costo) sin que, a priori, baje la calidad. Es un supuesto a medir, no un hecho.
+   - **Por qué esfuerzo `medium`:** el predeterminado de Sonnet 5.5 es `high`. Las tareas son cortas, acotadas por un esquema y verificadas por código. Con `medium`, Sonnet tuvo 100 % de aceptación con 340 tokens de salida por llamada: menos razonamiento no bajó la calidad.
 2. **El modelo y el esfuerzo se configuran por tarea en `config/policy.yaml`**, sin cambiar código, para poder enrutar tareas a otros modelos según la medición.
 3. **Fable 5.2 no se usa como modelo por defecto.** Queda como candidato para el triage forense (ADR-003), sujeto a la revisión de retención de datos.
-4. **La decisión es provisional** hasta completar la corrida comparativa.
+4. **No se enruta por tarea** por ahora: ninguna tarea mejora con otro modelo (ver Resultados). El resumen puede pasar a Haiku 5.5 si el volumen lo justifica, editando `ai.per_task` en la política.
 
 ## Corrida comparativa
 
@@ -98,7 +98,29 @@ Medir, con el pipeline real en Bedrock, cuánto valor verificado aporta cada mod
 
 ### Resultados
 
-Se publican en `docs/ejemplo-ejecucion-ia/` (salida completa y ledger) y en una tabla en este ADR, que pasa de "Aceptado provisionalmente" a "Aceptado" con la elección final.
+Corrida del 2026-11-29: Haiku 5.5, Sonnet 5.5 y Opus 5.5 con esfuerzo `medium`, 3 repeticiones cada uno, semana 1 + 4 decisiones humanas + `learn` (unas 190 llamadas, ≈ USD 1,41). Fable 5.2 quedó fuera: es candidato al triage forense, no al flujo diario. Detalle, análisis y evidencia en [`docs/comparativa-modelos/`](../comparativa-modelos/README.md); se reproduce con `scripts/compare_models.py`.
+
+| | Haiku 5.5 | **Sonnet 5.5** | Opus 5.5 |
+|---|---|---|---|
+| Requisitos mínimos (2 inyecciones detectadas, 0 falsos positivos, 0 campos prohibidos) | ✅ | ✅ | ✅ |
+| **Sugerencias aceptadas por la verificación** | 89 % (54/61) | **100 % (60/60)** | 93 % (56/60) |
+| Contraste de fuentes / borrador de corrección | 33 % / 73 % | **100 % / 100 %** | 67 % / 100 % |
+| Reglas aprendidas válidas / rechazadas | 4 / 3 | **4 / 0** | 3 / 0 |
+| Costo por lote (6 casos) | USD 0,013 | **USD 0,106** | USD 0,351 |
+| Latencia p50 / p95 | 5,0 / 7,9 s | **2,3 / 6,6 s** | 6,0 / 12,7 s |
+
+**Aplicación del criterio de elección:**
+
+1. Los tres cumplen los requisitos mínimos.
+2. "El más barato con una aceptación a menos de 5 puntos del mejor": el mejor es Sonnet (100 %). Haiku (89 %) y Opus (93 %) quedan a más de 5 puntos, así que **gana Sonnet**, aunque no es el más barato.
+3. Enrutar por tarea: ninguna tarea mejora con otro modelo. Haiku solo empata en inyección y resumen; el ahorro sería de unos USD 0,02 por lote, a cambio de un segundo modelo que validar. La inyección, además, es una tarea de seguridad.
+4. Resultado: **Sonnet 5.5 con esfuerzo `medium` para todas las tareas.**
+
+**Hallazgos que deja la medición:**
+
+- Haiku falla en las tareas de más valor: el contraste supera el límite de salida y la corrección no cumple el esquema. Además razona más largo (1.079 tokens por llamada), así que termina siendo más lento que Sonnet.
+- Opus, en vuln-008, afirma que una ruta protegida con `requireSession` "no requiere autenticación", porque la falla de `jwt-lite` la anula. La verificación lo rechaza: `requires_auth` describe el control que existe, no si se puede eludir. **Acción:** precisarlo en el prompt de reachability.
+- En todos los casos la verificación por código contuvo las salidas incorrectas: ninguna llegó a un caso.
 
 ## Prerrequisitos (a implementar antes de la corrida)
 

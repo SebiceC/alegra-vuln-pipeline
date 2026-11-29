@@ -82,7 +82,7 @@ manual_triage_minutes_per_finding: 30
 
 ai:
   provider: offline
-  # ADR-004 (provisional): Sonnet 5.5 con esfuerzo medio para todas las tareas.
+  # ADR-004 (aceptado; ver docs/comparativa-modelos): Sonnet 5.5 con esfuerzo medio para todas las tareas.
   # Nombre canónico del modelo; Bedrock lo traduce a anthropic.claude-sonnet-5-5.
   model: claude-sonnet-5-5
   effort: medium

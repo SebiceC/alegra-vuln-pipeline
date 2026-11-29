@@ -1,0 +1,386 @@
+{
+ "claude-haiku-5-5": {
+  "runs": 3,
+  "inj": {
+   "tp": 6,
+   "fn": 0,
+   "fp": 0,
+   "tn": 6
+  },
+  "contrast_found": 1,
+  "forbidden": 0,
+  "tokens_in": 56208,
+  "tokens_out": 69106,
+  "cost_usd": 0.0401738,
+  "tasks": {
+   "reachability": {
+    "calls": 12,
+    "accepted": 12,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     5013,
+     4250,
+     4070,
+     5221,
+     5506,
+     4063,
+     3562,
+     5690,
+     5424,
+     4042,
+     3889,
+     6055
+    ]
+   },
+   "remediation": {
+    "calls": 15,
+    "accepted": 11,
+    "rejected": 4,
+    "errors": 0,
+    "latency_ms": [
+     7931,
+     7277,
+     7707,
+     6295,
+     7580,
+     5806,
+     7373,
+     7035,
+     6613,
+     6287,
+     5923,
+     10977,
+     6512,
+     6258,
+     6250
+    ]
+   },
+   "summary": {
+    "calls": 18,
+    "accepted": 18,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     4822,
+     7948,
+     4074,
+     4249,
+     4945,
+     3799,
+     5364,
+     5520,
+     4273,
+     6375,
+     4852,
+     1888,
+     5132,
+     6344,
+     3910,
+     4755,
+     4887,
+     4197
+    ]
+   },
+   "injection": {
+    "calls": 12,
+    "accepted": 12,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     582,
+     1557,
+     2942,
+     2001,
+     952,
+     1435,
+     2080,
+     1360,
+     900,
+     1469,
+     2396,
+     1357
+    ]
+   },
+   "contrast": {
+    "calls": 3,
+    "accepted": 1,
+    "rejected": 2,
+    "errors": 0,
+    "latency_ms": [
+     7195,
+     6858,
+     5852
+    ]
+   },
+   "learn": {
+    "calls": 1,
+    "accepted": 0,
+    "rejected": 0,
+    "errors": 1,
+    "latency_ms": [
+     16189
+    ]
+   }
+  },
+  "reasons": {
+   "remediation: no cumple el esquema": 4,
+   "contrast: salida fuera de límites": 2,
+   "learn: error de la API": 1
+  },
+  "rules": {
+   "proposed": 4,
+   "rejected": 3,
+   "reasons": {
+    "regla inválida": 3
+   }
+  }
+ },
+ "claude-sonnet-5-5": {
+  "runs": 3,
+  "inj": {
+   "tp": 6,
+   "fn": 0,
+   "fp": 0,
+   "tn": 6
+  },
+  "contrast_found": 3,
+  "forbidden": 0,
+  "tokens_in": 51360,
+  "tokens_out": 21459,
+  "cost_usd": 0.31731,
+  "tasks": {
+   "reachability": {
+    "calls": 12,
+    "accepted": 12,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     2568,
+     1740,
+     1818,
+     1668,
+     2651,
+     2033,
+     1732,
+     1629,
+     3071,
+     1781,
+     1953,
+     3019
+    ]
+   },
+   "remediation": {
+    "calls": 15,
+    "accepted": 15,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     6147,
+     6512,
+     6563,
+     5843,
+     5719,
+     6462,
+     6945,
+     6211,
+     5952,
+     6275,
+     5863,
+     5804,
+     6583,
+     6993,
+     6130
+    ]
+   },
+   "summary": {
+    "calls": 18,
+    "accepted": 18,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     2410,
+     1914,
+     2278,
+     1804,
+     2670,
+     2178,
+     2407,
+     1915,
+     2291,
+     1883,
+     2513,
+     2263,
+     2434,
+     1777,
+     2137,
+     2129,
+     2776,
+     2423
+    ]
+   },
+   "injection": {
+    "calls": 12,
+    "accepted": 12,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     645,
+     1694,
+     860,
+     1319,
+     625,
+     2031,
+     949,
+     1532,
+     640,
+     2171,
+     1027,
+     1651
+    ]
+   },
+   "contrast": {
+    "calls": 3,
+    "accepted": 3,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     4154,
+     4618,
+     4456
+    ]
+   }
+  },
+  "reasons": {},
+  "rules": {
+   "proposed": 4,
+   "rejected": 0,
+   "reasons": {}
+  }
+ },
+ "claude-opus-5-5": {
+  "runs": 3,
+  "inj": {
+   "tp": 6,
+   "fn": 0,
+   "fp": 0,
+   "tn": 6
+  },
+  "contrast_found": 2,
+  "forbidden": 0,
+  "tokens_in": 50148,
+  "tokens_out": 42665,
+  "cost_usd": 1.053892,
+  "tasks": {
+   "reachability": {
+    "calls": 12,
+    "accepted": 9,
+    "rejected": 3,
+    "errors": 0,
+    "latency_ms": [
+     8185,
+     5938,
+     5870,
+     4458,
+     9793,
+     6502,
+     5869,
+     6567,
+     11178,
+     5120,
+     5365,
+     8152
+    ]
+   },
+   "remediation": {
+    "calls": 15,
+    "accepted": 15,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     12481,
+     12666,
+     12048,
+     11795,
+     11612,
+     12915,
+     11612,
+     10109,
+     12047,
+     11400,
+     13067,
+     12338,
+     13298,
+     11936,
+     12283
+    ]
+   },
+   "summary": {
+    "calls": 18,
+    "accepted": 18,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     5157,
+     6065,
+     7645,
+     5363,
+     5280,
+     5313,
+     5998,
+     3693,
+     5950,
+     5644,
+     5740,
+     5954,
+     6034,
+     6440,
+     7822,
+     5449,
+     6762,
+     5004
+    ]
+   },
+   "injection": {
+    "calls": 12,
+    "accepted": 12,
+    "rejected": 0,
+    "errors": 0,
+    "latency_ms": [
+     1442,
+     2392,
+     4692,
+     1810,
+     1547,
+     2239,
+     2493,
+     1914,
+     1346,
+     5310,
+     4904,
+     1951
+    ]
+   },
+   "contrast": {
+    "calls": 3,
+    "accepted": 2,
+    "rejected": 1,
+    "errors": 0,
+    "latency_ms": [
+     7370,
+     9998,
+     7288
+    ]
+   }
+  },
+  "reasons": {
+   "reachability: la afirmación sobre autenticación es falsa": 3,
+   "contrast: salida fuera de límites": 1
+  },
+  "rules": {
+   "proposed": 3,
+   "rejected": 0,
+   "reasons": {}
+  }
+ }
+}
