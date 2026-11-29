@@ -125,7 +125,7 @@ class CvssBand(StrEnum):
 
 class AutonomyLevel(StrEnum):
     L0 = "L0"  # automático: no cambia nada en producción
-    L1 = "L1"  # prepara y avisa (abre PRs, nunca merge)
+    L1 = "L1"  # prepara y avisa; abre PRs y fusiona solo cambios estándar (parche semver + CI en verde)
     L2 = "L2"  # humano aprueba (merge, rebuild, deploy, WAF)
     L3 = "L3"  # solo humano (riesgo, retiro, manipulación, reinicio de flota)
 
