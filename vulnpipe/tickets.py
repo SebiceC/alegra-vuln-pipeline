@@ -20,6 +20,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from vulnpipe.models import GroupState, VexStatus
+from vulnpipe.risk import RISK_ACTION, RISK_EMOJI, cvss_severity, risk_of
 
 MARKER = re.compile(r"<!-- vulnpipe:fingerprint=(?P<fp>[0-9a-f]+) kind=(?P<kind>\w+) -->")
 _MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+!|<>~])")
@@ -58,7 +59,14 @@ class Ticket(BaseModel):
 
 
 def _labels(state: GroupState, kind: str) -> list[str]:
-    labels = ["vulnpipe", f"ssvc:{state.ssvc_decision.value}", f"owner:{state.owner}"]
+    labels = [
+        "vulnpipe",
+        f"risk:{risk_of(state.ssvc_decision.value)}",
+        f"ssvc:{state.ssvc_decision.value}",
+        f"owner:{state.owner}",
+    ]
+    if state.fix_pr:
+        labels.append("fix-pr")
     if state.lane:
         labels.append(f"lane:{state.lane.value}")
     if state.needs_human:
@@ -129,9 +137,8 @@ def _subject(state: GroupState) -> str:
 
 def _title(state: GroupState, kind: str, now: datetime | None) -> str:
     """Prioridad, plazo y señales primero; luego qué y dónde. Nunca texto libre del escáner."""
-    _, label, _ = _DECISION.get(state.ssvc_decision.value, ("", state.ssvc_decision.value.upper(), ""))
     due = state.due_dates.get("fix")
-    tags = [label]
+    tags = [risk_of(state.ssvc_decision.value).upper()]
     if state.is_open and due:
         tags.append(("VENCIDO " if now and due < now else "vence ") + _date(due)[:6])
     if not state.is_open:
@@ -146,7 +153,7 @@ def _title(state: GroupState, kind: str, now: datetime | None) -> str:
     return _plain(f"{prefix}[{' · '.join(tags)}] {_subject(state)} en {where}", 250)
 
 
-def _body(state: GroupState, kind: str, now: datetime | None = None) -> str:
+def _body(state: GroupState, kind: str, now: datetime | None = None, runbooks=None) -> str:
     d = state.last_decision
     ssvc = d.get("ssvc") or {}
     vex = d.get("vex") or {}
@@ -160,23 +167,28 @@ def _body(state: GroupState, kind: str, now: datetime | None = None) -> str:
     where = ", ".join(md_escape(a) for a in (d.get("assets") or [d.get("root_cause") or "-"]))
     exposure = "expuesto a internet" if state.exposed else "interno"
 
+    risk = risk_of(state.ssvc_decision.value)
+    r_emoji, r_label, r_action = RISK_EMOJI[risk], risk.upper(), RISK_ACTION[risk]
     status = "ABIERTO" if state.is_open else f"CERRADO ({state.vex_status.value})"
-    head = f"## {emoji} {label} — {meaning} · " + (
+    head = f"## {r_emoji} Riesgo {r_label} — {r_action} · " + (
         f"**VENCIDO** desde {_date(fix)}" if overdue else f"corregir antes del {_date(fix)}"
     )
+    base = (d.get("cvss_bte") or {}).get("base")
+    severity = cvss_severity(base)
     lines = [
         f"<!-- vulnpipe:fingerprint={state.fingerprint} kind={kind} -->",
-        head if state.is_open else f"## {emoji} {label} · {status}",
+        head if state.is_open else f"## {r_emoji} Riesgo {r_label} · {status}",
+        f"_Riesgo calculado con CISA SSVC (decisión **{label}**, fila {state.ssvc_row}), no con la severidad CVSS._",
         "",
         f"> **{md_escape(_subject(state))}** en **{md_escape(package)}"
         + (f" {md_escape(version)}" if version else "")
         + f"** · {where} ({exposure}) · dueño **{md_escape(state.owner or 'security')}**",
         f"> Escáner: _{md_escape(d.get('title'))}_",
         "",
-        "| KEV | EPSS | CVSS-BTE (estimado) | Estado VEX | Autonomía | ¿Requiere persona? |",
+        "| Severidad CVSS (contexto) | KEV | EPSS | Estado VEX | Autonomía | ¿Requiere persona? |",
         "|---|---|---|---|---|---|",
-        f"| {'**sí**' if state.kev else 'no'} | {state.epss if state.epss is not None else '-'} | "
-        f"{(d.get('cvss_bte') or {}).get('band', '-')} | {state.vex_status.value} | {state.autonomy_level.value} | "
+        f"| {f'{base} ({severity})' if base is not None else '-'} | {'**sí**' if state.kev else 'no'} | "
+        f"{state.epss if state.epss is not None else '-'} | {state.vex_status.value} | {state.autonomy_level.value} | "
         f"{'**sí**' if state.needs_human else 'no'} |",
         "",
         "### Por qué esta prioridad (CISA SSVC)",
@@ -187,7 +199,7 @@ def _body(state: GroupState, kind: str, now: datetime | None = None) -> str:
         if key in inputs:
             lines.append(f"| {_INPUT_LABEL[key]} | `{inputs[key]}` | {md_escape(rationale.get(key, '-'))} |")
     lines += [
-        f"| **Decisión** | **{label}** | Tabla 9 de CISA, fila {state.ssvc_row} |",
+        f"| **Decisión** | **{label}** → riesgo **{r_label}** | Tabla 9 de CISA, fila {state.ssvc_row} |",
         "",
         f"**Plazo:** corregir antes del **{_date(fix)}**"
         + (f" · mitigar antes del {_date(mitigate)}" if mitigate else "")
@@ -202,6 +214,14 @@ def _body(state: GroupState, kind: str, now: datetime | None = None) -> str:
     action = vex.get("action_statement") or vex.get("impact_statement")
     if action:
         lines.append(f"- **Acción:** {md_escape(action)}")
+    if state.fix_pr:
+        lines.append(f"- ✅ **PR de corrección abierto por el pipeline:** {state.fix_pr}")
+    for rb in runbooks.find(state.package_name) if runbooks else []:
+        status = "confirmado por re-escaneo" if rb.confirmed_by_rescan else "fusionado, pendiente del re-escaneo"
+        lines.append(
+            f"- 📘 **Runbook {rb.id}:** ya funcionó actualizar {md_escape(rb.package)} {md_escape(rb.from_version)} → "
+            f"{md_escape(rb.to_version)} ({status}; {rb.pr})"
+        )
     if d.get("mitigation"):
         lines.append(f"- **Mitigación mientras no hay parche:** {md_escape(d['mitigation'])}")
     reasons = [r for r in state.human_required_reasons if r in REASON_TEXT]
@@ -275,7 +295,7 @@ def _body(state: GroupState, kind: str, now: datetime | None = None) -> str:
     return "\n".join(lines)
 
 
-def build_tickets(states: list[GroupState], now: datetime | None = None) -> list[Ticket]:
+def build_tickets(states: list[GroupState], now: datetime | None = None, runbooks=None) -> list[Ticket]:
     tickets: list[Ticket] = []
     for state in sorted(states, key=lambda s: (-s.ssvc_decision.rank, s.group_id)):
         status = "open" if state.is_open else "closed"
@@ -287,7 +307,7 @@ def build_tickets(states: list[GroupState], now: datetime | None = None) -> list
                     group_id=state.group_id,
                     kind=kind,
                     title=_title(state, kind, now),
-                    body=_body(state, kind, now),
+                    body=_body(state, kind, now, runbooks),
                     labels=_labels(state, kind),
                     owner=state.owner or "security",
                     due=state.due_dates.get("fix"),

@@ -33,5 +33,9 @@ def write_outputs(ws: Workspace, store: StateStore, ledger: Ledger, env: Env, *,
     )
     dump("decisions.json", [s.model_dump(mode="json") for s in states])
     dump("metrics.json", metrics.model_dump(mode="json"))
-    log = FileSink(ws.output("tickets.json")).sync(build_tickets(states, now))
-    return ["report.md", "vex.json", "tickets.json", "decisions.json", "metrics.json", *log]
+    from vulnpipe import runbooks
+
+    book = runbooks.RunbookBook(ws.output("runbooks.json"))
+    ws.output("runbooks.md").write_text(runbooks.render(book), encoding="utf-8")
+    log = FileSink(ws.output("tickets.json")).sync(build_tickets(states, now, book))
+    return ["report.md", "vex.json", "tickets.json", "decisions.json", "metrics.json", "runbooks.md", *log]

@@ -94,6 +94,8 @@ jobs:
           GitHubTokenSecretArn=${{ vars.ISSUES_TOKEN_SECRET_ARN }}
           BoardUrl=${{ vars.BOARD_URL }}
           AnthropicKeySecretArn=${{ vars.ANTHROPIC_KEY_SECRET_ARN }}
+          GitHubPrTokenSecretArn=${{ vars.PR_TOKEN_SECRET_ARN }}
+          AutoMergeEnabled=${{ vars.AUTO_MERGE_ENABLED || 'false' }}
           --tags project=alegra-vuln-pipeline environment=challenge owner=sebastian
           data-classification=internal personal-data=no managed-by=cloudformation
           repository=${{ github.repository }} expires-on=2026-12-15

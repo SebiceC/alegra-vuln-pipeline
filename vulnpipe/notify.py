@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from vulnpipe.models import GroupState
+from vulnpipe.risk import risk_of
 
 _ORDER = ["act", "attend", "track*", "track"]
 
@@ -30,15 +31,18 @@ def digest(
     """Arma el mensaje en el formato de notificación personalizada de AWS Chatbot."""
     open_states = [s for s in states if s.is_open]
     by_decision = {d: sum(1 for s in open_states if s.ssvc_decision.value == d) for d in _ORDER}
+    fix_prs = sorted(s.group_id for s in open_states if s.fix_pr)
     overdue = sorted(s.group_id for s in open_states if s.due_dates.get("fix") and s.due_dates["fix"] < now)
     needs_human = sorted(s.group_id for s in open_states if s.needs_human)
     manipulation = sorted(s.group_id for s in open_states if s.manipulation_suspected)
     forensic = sorted(s.group_id for s in open_states if s.forensic_triage_required)
 
     lines = [
-        "*Abiertos por decisión SSVC:* " + " · ".join(f"{d.upper()} {n}" for d, n in by_decision.items()),
+        "*Abiertos por riesgo:* " + " · ".join(f"{risk_of(d).capitalize()} {n}" for d, n in by_decision.items()),
         f"*Requieren una persona:* {len(needs_human)}" + (f" ({', '.join(needs_human[:8])})" if needs_human else ""),
     ]
+    if fix_prs:
+        lines.append(f":white_check_mark: *PR de corrección listos para revisar:* {', '.join(fix_prs[:8])}")
     if overdue:
         lines.append(f":warning: *Vencidos:* {len(overdue)} ({', '.join(overdue[:8])})")
     if forensic:

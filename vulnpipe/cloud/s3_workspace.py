@@ -20,6 +20,8 @@ from vulnpipe.pipeline import Workspace
 
 LEDGER_KEY = "state/ledger.jsonl"
 RULES_KEY = "state/rules.json"
+RUNBOOKS_KEY = "state/runbooks.json"
+SYNCED = {"rules.json": RULES_KEY, "runbooks.json": RUNBOOKS_KEY}
 
 
 class LedgerConflict(RuntimeError):
@@ -61,14 +63,18 @@ def s3_workspace(bucket: str, s3: Any | None = None):
     with tempfile.TemporaryDirectory(prefix="vulnpipe-") as tmp:
         ws = Workspace(Path(tmp))
         ledger_etag = _download(s3, bucket, LEDGER_KEY, ws.ledger)
-        rules_path = ws.output("rules.json")
-        rules_etag = _download(s3, bucket, RULES_KEY, rules_path)
-        rules_before = rules_path.read_bytes() if rules_path.exists() else None
+        # Archivos de conocimiento que viven junto al ledger: reglas aprendidas y runbooks.
+        synced = {}
+        for name, key in SYNCED.items():
+            path = ws.output(name)
+            etag = _download(s3, bucket, key, path)
+            synced[name] = (key, path, etag, path.read_bytes() if path.exists() else None)
         yield ws
         if ws.ledger.exists():
             _upload(s3, bucket, LEDGER_KEY, ws.ledger, ledger_etag, "application/x-ndjson")
-        if rules_path.exists() and rules_path.read_bytes() != rules_before:
-            _upload(s3, bucket, RULES_KEY, rules_path, rules_etag, "application/json")
+        for key, path, etag, before in synced.values():
+            if path.exists() and path.read_bytes() != before:
+                _upload(s3, bucket, key, path, etag, "application/json")
 
 
 def upload_outputs(s3: Any, bucket: str, ws: Workspace, names: list[str], prefix: str) -> list[str]:

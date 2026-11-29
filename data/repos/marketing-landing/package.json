@@ -1,0 +1,13 @@
+{
+  "name": "marketing-landing",
+  "version": "1.4.0",
+  "private": true,
+  "description": "FIXTURE FICTICIO: sitio de marketing de ejemplo para el PR automático (no es código real de Alegra).",
+  "scripts": {
+    "build": "node build.js"
+  },
+  "dependencies": {
+    "slug-maker": "^1.2.0",
+    "deep-merge-lite": "2.1.0"
+  }
+}

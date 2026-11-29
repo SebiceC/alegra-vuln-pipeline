@@ -82,6 +82,19 @@ Parameters:
     Default: ""
     Description: >-
       ARN del secreto avp/github-token (token fine-grained, solo issues de este repo). Vacío = sin issues.
+  GitHubPrTokenSecretArn:
+    Type: String
+    Default: ""
+    Description: >-
+      ARN del secreto avp/github-pr-token (token fine-grained: Contents y Pull requests de este repo).
+      Vacío = sin PR automáticos de corrección.
+  AutoMergeEnabled:
+    Type: String
+    Default: "false"
+    AllowedValues: ["false", "true"]
+    Description: >-
+      "true" solo cuando main exige el CI para fusionar (rama protegida): habilita la fusión automática
+      de cambios estándar preaprobados (Low/Medium + parche semver + CI en verde).
   BoardUrl:
     Type: String
     Default: ""
@@ -107,6 +120,7 @@ Conditions:
     - !Not [!Equals [!Ref SlackWorkspaceId, ""]]
     - !Not [!Equals [!Ref SlackChannelId, ""]]
   HasGitHubToken: !Not [!Equals [!Ref GitHubTokenSecretArn, ""]]
+  HasPrToken: !Not [!Equals [!Ref GitHubPrTokenSecretArn, ""]]
   UseAnthropic: !And
     - !Equals [!Ref LlmProvider, anthropic]
     - !Not [!Equals [!Ref AnthropicKeySecretArn, ""]]
@@ -131,6 +145,8 @@ Globals:
         ALERTS_TOPIC_ARN: !Ref AlertsTopic
         GITHUB_REPOSITORY: !Ref GitHubRepository
         GITHUB_TOKEN_SECRET_ARN: !If [HasGitHubToken, !Ref GitHubTokenSecretArn, ""]
+        GITHUB_PR_TOKEN_SECRET_ARN: !If [HasPrToken, !Ref GitHubPrTokenSecretArn, ""]
+        AUTO_MERGE_ENABLED: !Ref AutoMergeEnabled
         BOARD_URL: !Ref BoardUrl
         METRICS_ENABLED: "true"
     Tags:
@@ -398,6 +414,13 @@ Resources:
                 Action: secretsmanager:GetSecretValue
                 Resource: !Ref GitHubTokenSecretArn
               - !Ref AWS::NoValue
+            - !If
+              - HasPrToken
+              - Sid: TokenDePrDeCorreccion
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref GitHubPrTokenSecretArn
+              - !Ref AWS::NoValue
             - Sid: Estado
               Effect: Allow
               Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Scan]
@@ -447,6 +470,13 @@ Resources:
                 Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource: !Ref GitHubTokenSecretArn
+              - !Ref AWS::NoValue
+            - !If
+              - HasPrToken
+              - Sid: TokenDePrDeCorreccion
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref GitHubPrTokenSecretArn
               - !Ref AWS::NoValue
             - Sid: Estado
               Effect: Allow

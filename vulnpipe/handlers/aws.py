@@ -27,7 +27,7 @@ from vulnpipe.ledger import Ledger
 from vulnpipe.pipeline import DATA_DIR, Env, load_env, rebuild_result, run_batch
 from vulnpipe.rules import RuleBook
 
-OUTPUT_NAMES = ["report.md", "vex.json", "tickets.json", "decisions.json", "metrics.json"]
+OUTPUT_NAMES = ["report.md", "vex.json", "tickets.json", "decisions.json", "metrics.json", "runbooks.md"]
 
 
 # --- utilidades --------------------------------------------------------------
@@ -118,19 +118,58 @@ def _github_token(secret_arn: str) -> str:
         return value.strip()
 
 
-def _notify(store: DynamoStore, ledger: Ledger, *, now: datetime, title: str, facts: dict) -> None:
+def _open_fix_prs(store: DynamoStore, ledger: Ledger, ws, repo: str | None, *, now: datetime) -> int:
+    """PR de corrección (Low/Medium de código), auto-merge de cambios estándar y runbooks. Devuelve fallos."""
+    secret = os.environ.get("GITHUB_PR_TOKEN_SECRET_ARN")
+    if not repo or not secret:
+        return 0
+    from vulnpipe.remediate import GitHubPullRequests, describe, open_fix_prs, record_merges
+    from vulnpipe.runbooks import RunbookBook
+    from vulnpipe.tickets import UrllibGitHubClient
+
+    try:
+        registry = json.loads((DATA_DIR / "registry" / "versions.json").read_text(encoding="utf-8"))
+        ecosystems = {pkg: eco for eco, pkgs in registry.items() if isinstance(pkgs, dict) for pkg in pkgs}
+        prs = GitHubPullRequests(UrllibGitHubClient(_github_token(secret)), repo)
+        auto = os.environ.get("AUTO_MERGE_ENABLED") == "true"
+        results = open_fix_prs(store.all(), prs, repos_dir=DATA_DIR / "repos", registry=registry, auto_merge=auto)
+        for r in results:
+            store.put(r.state)
+            if r.created:
+                ledger.append("fix_pr_opened", ts=now, actor="pipeline", group_id=r.state.group_id,
+                              payload={"url": r.url, "auto_merge": r.auto_merge})  # fmt: skip
+        # Lo que se fusionó (pasó el CI) queda como runbook para la próxima vez.
+        book = RunbookBook(ws.output("runbooks.json"))
+        for rb in record_merges(store.all(), prs, book, ecosystems=ecosystems):
+            ledger.append("runbook_recorded", ts=now, actor="pipeline", group_id=rb.cases[0],
+                          payload={"runbook": rb.id, "pr": rb.pr, "auto": rb.merged_automatically})  # fmt: skip
+        book.save()
+    except Exception as exc:  # noqa: BLE001 - un PR fallido no tumba la evidencia
+        ledger.append("notification_error", ts=now, payload={"channel": "github-pr", "error": str(exc)[:300]})
+        _log("error", "no se pudo abrir el PR de corrección o registrar el runbook", error=str(exc))
+        return 1
+    if results:
+        _log("info", "PR de corrección", prs=describe(results))
+    return 0
+
+
+def _notify(store: DynamoStore, ledger: Ledger, ws, *, now: datetime, title: str, facts: dict) -> None:
     """Issues de GitHub (el board) y resumen a SNS → Slack. Un fallo aquí no tumba la evidencia,
     pero queda en el ledger y en los logs (y la métrica NotificationErrors dispara una alarma)."""
     from vulnpipe import notify
     from vulnpipe.tickets import GitHubIssuesSink, UrllibGitHubClient, build_tickets
 
-    states = store.all()
     repo, secret = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN_SECRET_ARN")
+    failures = _open_fix_prs(store, ledger, ws, repo, now=now)
+    states = store.all()  # después de los PR: cada issue enlaza su PR
     board = os.environ.get("BOARD_URL") or (f"https://github.com/{repo}/issues?q=label%3Avulnpipe" if repo else None)
-    failures = 0
     if repo and secret:
         try:
-            log = GitHubIssuesSink(UrllibGitHubClient(_github_token(secret)), repo).sync(build_tickets(states, now))
+            from vulnpipe.runbooks import RunbookBook
+
+            book = RunbookBook(ws.output("runbooks.json"))
+            sink = GitHubIssuesSink(UrllibGitHubClient(_github_token(secret)), repo)
+            log = sink.sync(build_tickets(states, now, book))
             ledger.append("tickets_synced", ts=now, payload={"repo": repo, "changes": log[:50]})
         except Exception as exc:  # noqa: BLE001
             failures += 1
@@ -216,7 +255,9 @@ def evidence(event: dict, context: Any = None) -> dict:
         facts = {"Lote": event.get("batch_id"), "Cambios de estado": event.get("changes")}
         if event.get("agent_error"):
             facts["IA"] = "no disponible en esta ejecución; el pipeline siguió sin IA"
-        _notify(store, ledger, now=now, title=f"vulnpipe · lote {event.get('batch_id') or ''} procesado", facts=facts)
+        _notify(
+            store, ledger, ws, now=now, title=f"vulnpipe · lote {event.get('batch_id') or ''} procesado", facts=facts
+        )
         write_outputs(ws, store, ledger, env, now=now)
         prefix = f"runs/{event.get('execution') or now.strftime('%Y%m%dT%H%M%S')}"
         keys = upload_outputs(s3, bucket, ws, [*OUTPUT_NAMES, "ledger.jsonl"], prefix)
@@ -243,7 +284,7 @@ def sweep(event: dict, context: Any = None) -> dict:
         for e in events:
             kinds[e.kind] = kinds.get(e.kind, 0) + 1
         facts = {"Eventos del barrido": ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())) or "ninguno"}
-        _notify(store, ledger, now=now, title="vulnpipe · barrido diario", facts=facts)
+        _notify(store, ledger, ws, now=now, title="vulnpipe · barrido diario", facts=facts)
         write_outputs(ws, store, ledger, env, now=now)
         upload_outputs(s3, bucket, ws, OUTPUT_NAMES, f"sweeps/{now:%Y%m%dT%H%M%S}")
     summary = [{"kind": e.kind, "group_id": e.group_id, "detail": e.detail} for e in events]

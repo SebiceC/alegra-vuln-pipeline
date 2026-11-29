@@ -11,7 +11,8 @@ from vulnpipe.metrics import Metrics
 from vulnpipe.models import GroupState
 from vulnpipe.tickets import md_escape
 
-_DECISION_LABEL = {"act": "**Act**", "attend": "**Attend**", "track*": "Track\\*", "track": "Track"}
+_DECISION_LABEL = {"act": "**Critical** (Act)", "attend": "**High** (Attend)", "track*": "Medium (Track\\*)",
+                   "track": "Low (Track)"}  # fmt: skip
 
 
 def _row(s: GroupState, now: datetime) -> str:
@@ -66,7 +67,7 @@ def render(states: list[GroupState], metrics: Metrics, *, now: datetime, title: 
         "",
         "## Decisiones",
         "",
-        "| Grupo | Hallazgos | CVSS → BTE | KEV / EPSS | SSVC (E/A/TI/misión → decisión) | Vence | VEX | "
+        "| Grupo | Hallazgos | CVSS → BTE | KEV / EPSS | Riesgo por SSVC (E/A/TI/misión → riesgo) | Vence | VEX | "
         "Autonomía | Acción | Dueño | Marcas |",
         "|---|---|---|---|---|---|---|---|---|---|---|",
         *[_row(s, now) for s in ordered],

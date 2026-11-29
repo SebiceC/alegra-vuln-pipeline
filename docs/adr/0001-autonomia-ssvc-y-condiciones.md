@@ -3,6 +3,8 @@
 - **Estado:** Aprobado
 - **Fecha:** 2026-11-28
 - **Revisión 1 (2026-11-28):** se agrega la sexta condición L3 (triage forense) y vuln-008 a la tabla de resultados, tras aprobar [ADR-003](0003-agente-de-triage-forense.md).
+- **Revisión 2 (2026-11-29):** (1) el resultado se muestra como **riesgo contextual** Critical, High, Medium o Low (Act, Attend, Track\*, Track), la escala que usan los equipos; el cálculo sigue siendo SSVC y la severidad CVSS se muestra aparte, como contexto (`vulnpipe/risk.py`). (2) En L1, si el caso es de código, tiene una versión corregida verificada en el registro y no pide a una persona, **el pipeline abre el PR de corrección**: el cambio lo escribe el código, la IA solo aporta texto, y nunca se fusiona solo (`vulnpipe/remediate.py`).
+- **Revisión 3 (2026-11-29):** en L1, si el PR de corrección es un **parche semver** (1.2.0 → 1.2.1), se activa el **auto-merge de GitHub**: se fusiona solo cuando el CI obligatorio pasa (cambio estándar preaprobado, ISO/IEC 27002 8.32). El triage mide el riesgo de la vulnerabilidad; el riesgo del cambio lo acotan el tipo de actualización (solo parches) y los tests. Saltos menores o mayores, o un CI en rojo, quedan para el equipo. Requiere la rama `main` protegida (`AutoMergeEnabled=true`). Cada PR fusionado queda como **runbook** (`vulnpipe/runbooks.py`, `runbooks.md`) y el issue de un caso futuro del mismo paquete lo muestra.
 - **Responde a:** pregunta 3 del reto ("¿Qué se resuelve sin intervención humana y qué no? ¿Cómo decides ese límite?")
 
 ## Contexto

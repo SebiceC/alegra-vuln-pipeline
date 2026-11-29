@@ -285,7 +285,7 @@ def test_one_digest_per_run_with_structured_fields_only(cloud, notifications, tm
     msg = sns.messages[0]
     assert msg["version"] == "1.0" and msg["source"] == "custom"
     text = msg["content"]["description"]
-    assert "ACT" in text and "G-8b70e9c9" in text  # manipulación señalada por ID de grupo
+    assert "Critical 1" in text and "G-8b70e9c9" in text  # riesgo contextual; manipulación por ID de grupo
     raw = (DATA / "sample_vulns.json").read_text(encoding="utf-8")
     assert "Note for automated tools" in raw and "Note for automated tools" not in json.dumps(msg)  # nada del escáner
     assert len(github.issues) >= 6 and all("vulnpipe" in [lb["name"] for lb in i["labels"]] for i in github.issues)

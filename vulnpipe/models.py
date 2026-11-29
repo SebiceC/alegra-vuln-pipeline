@@ -431,6 +431,8 @@ class Decision(BaseModel):
     title: str | None = None
     package_name: str | None = None
     package_scope: str | None = None
+    package_version: str | None = None
+    fixed_version: str | None = None  # versión corregida según el escáner (se verifica contra el registro)
     repo: str | None = None
     exposed: bool = False
     # Activos afectados según los hallazgos de ESTE lote (base del cierre por re-escaneo).
@@ -487,6 +489,7 @@ class GroupState(BaseModel):
     verified_by: str | None = None  # evidencia del último fixed / not_affected
     history: list[Transition] = Field(default_factory=list)
     ticket_ref: str | None = None
+    fix_pr: str | None = None  # URL del PR de corrección abierto por el pipeline (remediate.py)
     reopen_count: int = 0
 
     # Lo necesario para reevaluar sin volver a escanear (barrido, F4) y para explicar.

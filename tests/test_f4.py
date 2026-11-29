@@ -145,7 +145,7 @@ class TestSweep:
         from vulnpipe.report import render
 
         report = render(store.all(), compute(store.all(), ledger, env.policy.policy, now=W2), now=W2, title="t")
-        assert "active/yes/total/essential → **Act** (fila 36)" in report
+        assert "active/yes/total/essential → **Critical** (Act) (fila 36)" in report
         assert any(e.kind == "kev_added" and e.group_id == gid for e in events)
         store.close()
 
@@ -192,7 +192,7 @@ class TestOutputs:
         _, store, _ = workspace
         g = _group(store, "vuln-008")
         ticket = next(t for t in build_tickets(store.all()) if t.group_id == g.group_id and t.kind == "remediation")
-        assert ticket.title.startswith("[ACT") and "KEV" in ticket.title and "jwt-lite" in ticket.title
+        assert ticket.title.startswith("[CRITICAL") and "KEV" in ticket.title and "jwt-lite" in ticket.title
         assert "\\" not in ticket.title  # el título es texto plano: sin escapes de markdown visibles
         assert "Authentication bypass" not in ticket.title  # nunca texto libre del escáner en el título
         assert "Por qué esta prioridad" in ticket.body and "Tabla 9 de CISA, fila" in ticket.body
