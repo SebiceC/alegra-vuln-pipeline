@@ -130,7 +130,7 @@ def _notify(store: DynamoStore, ledger: Ledger, *, now: datetime, title: str, fa
     failures = 0
     if repo and secret:
         try:
-            log = GitHubIssuesSink(UrllibGitHubClient(_github_token(secret)), repo).sync(build_tickets(states))
+            log = GitHubIssuesSink(UrllibGitHubClient(_github_token(secret)), repo).sync(build_tickets(states, now))
             ledger.append("tickets_synced", ts=now, payload={"repo": repo, "changes": log[:50]})
         except Exception as exc:  # noqa: BLE001
             failures += 1

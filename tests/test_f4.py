@@ -188,6 +188,16 @@ class TestOutputs:
         assert [t.group_id for t in incidents] == [_group(store, "vuln-008").group_id]
         assert all(t.state == "closed" for t in tickets if t.group_id == _group(store, "vuln-002").group_id)
 
+    def test_ticket_shows_priority_and_triage_at_a_glance(self, workspace):
+        _, store, _ = workspace
+        g = _group(store, "vuln-008")
+        ticket = next(t for t in build_tickets(store.all()) if t.group_id == g.group_id and t.kind == "remediation")
+        assert ticket.title.startswith("[ACT") and "KEV" in ticket.title and "jwt-lite" in ticket.title
+        assert "\\" not in ticket.title  # el título es texto plano: sin escapes de markdown visibles
+        assert "Authentication bypass" not in ticket.title  # nunca texto libre del escáner en el título
+        assert "Por qué esta prioridad" in ticket.body and "Tabla 9 de CISA, fila" in ticket.body
+        assert "kev" in ticket.labels
+
     def test_markdown_escaping(self):
         evil = "[click](http://evil.example) @admin <img src=x> `code`"
         out = md_escape(evil)

@@ -61,7 +61,6 @@ def digest(
             "description": "\n".join(lines),
         },
         "metadata": {
-            "threadId": "vulnpipe",
             "summary": title,
             "eventType": "vulnpipe-digest",
             "relatedResources": [],

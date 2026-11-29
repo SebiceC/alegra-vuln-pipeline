@@ -251,7 +251,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             print("ERROR   --live necesita GITHUB_TOKEN y --repo (o GITHUB_REPOSITORY)")
             store.close()
             return EXIT_INVALID_BATCH
-        for line in GitHubIssuesSink(UrllibGitHubClient(token), repo).sync(build_tickets(store.all())):
+        for line in GitHubIssuesSink(UrllibGitHubClient(token), repo).sync(build_tickets(store.all(), ing.received_at)):
             print(f"ISSUE   {line}")
 
     _finish(ws, store, ledger, env, ing.received_at)

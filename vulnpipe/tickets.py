@@ -65,79 +65,220 @@ def _labels(state: GroupState, kind: str) -> list[str]:
         labels.append("needs-human")
     if kind == "incident":
         labels.append("incident")
+    if state.kev:
+        labels.append("kev")
+    if state.manipulation_suspected:
+        labels.append("manipulation")
     return labels
 
 
-def _body(state: GroupState, kind: str) -> str:
+_DECISION = {
+    "act": ("🔴", "ACT", "actuar ya"),
+    "attend": ("🟠", "ATTEND", "atender pronto"),
+    "track*": ("🟡", "TRACK*", "seguimiento cercano"),
+    "track": ("🟢", "TRACK", "seguimiento"),
+}
+_MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+_CWE = {
+    "CWE-79": "XSS",
+    "CWE-89": "inyección SQL",
+    "CWE-22": "path traversal",
+    "CWE-78": "inyección de comandos",
+    "CWE-94": "inyección de código",
+    "CWE-287": "autenticación débil",
+    "CWE-502": "deserialización insegura",
+    "CWE-611": "XXE",
+    "CWE-798": "credenciales embebidas",
+    "CWE-918": "SSRF",
+}
+_INPUT_LABEL = {
+    "exploitation": "Explotación",
+    "automatable": "Automatizable",
+    "technical_impact": "Impacto técnico",
+    "mission_prevalence": "Prevalencia de la misión",
+    "public_wellbeing": "Bienestar público",
+}
+
+
+def _plain(text: str | None, limit: int = 120) -> str:
+    """Texto plano para títulos (GitHub no renderiza markdown en el título): sin saltos ni controles."""
+    clean = re.sub(r"[\x00-\x1f\x7f]+", " ", text or "")
+    return re.sub(r"\s+", " ", clean).strip()[:limit]
+
+
+def _code(text: str | None) -> str:
+    """Fragmento de código no confiable dentro de un code span: sin backticks que lo cierren."""
+    return "`" + (text or "").replace("`", "'").replace("\n", " ").strip()[:160] + "`"
+
+
+def _loc(item: dict) -> str:
+    return f"{item.get('file')}:{item.get('line')}"
+
+
+def _date(dt: datetime | None) -> str:
+    return f"{dt.day:02d}-{_MONTHS[dt.month - 1]}-{dt.year}" if dt else "-"
+
+
+def _subject(state: GroupState) -> str:
     d = state.last_decision
-    vex = d.get("vex") or {}
-    ssvc = d.get("ssvc", {})
-    inputs = state.ssvc_inputs.model_dump(mode="json") if state.ssvc_inputs else ssvc.get("inputs", {})
+    if state.cve:
+        return state.cve
+    cwe = d.get("cwe")
+    return f"{cwe} {_CWE.get(cwe, '')}".strip() if cwe else "Hallazgo"
+
+
+def _title(state: GroupState, kind: str, now: datetime | None) -> str:
+    """Prioridad, plazo y señales primero; luego qué y dónde. Nunca texto libre del escáner."""
+    _, label, _ = _DECISION.get(state.ssvc_decision.value, ("", state.ssvc_decision.value.upper(), ""))
     due = state.due_dates.get("fix")
+    tags = [label]
+    if state.is_open and due:
+        tags.append(("VENCIDO " if now and due < now else "vence ") + _date(due)[:6])
+    if not state.is_open:
+        tags.append("cerrado")
+    if state.kev:
+        tags.append("KEV")
+    if state.manipulation_suspected:
+        tags.append("manipulación")
+    root = state.last_decision.get("root_cause") or "-"
+    where = f"{state.package_name} ({root})" if state.package_name else root
+    prefix = "[INCIDENTE] " if kind == "incident" else ""
+    return _plain(f"{prefix}[{' · '.join(tags)}] {_subject(state)} en {where}", 250)
+
+
+def _body(state: GroupState, kind: str, now: datetime | None = None) -> str:
+    d = state.last_decision
+    ssvc = d.get("ssvc") or {}
+    vex = d.get("vex") or {}
+    rationale = ssvc.get("rationale") or {}
+    inputs = state.ssvc_inputs.model_dump(mode="json") if state.ssvc_inputs else ssvc.get("inputs", {})
+    emoji, label, meaning = _DECISION.get(state.ssvc_decision.value, ("", state.ssvc_decision.value, ""))
+    fix, mitigate = state.due_dates.get("fix"), state.due_dates.get("mitigate")
+    overdue = bool(now and fix and fix < now and state.is_open)
+    package = state.package_name or "-"
+    version = d.get("package_version")
+    where = ", ".join(md_escape(a) for a in (d.get("assets") or [d.get("root_cause") or "-"]))
+    exposure = "expuesto a internet" if state.exposed else "interno"
+
+    status = "ABIERTO" if state.is_open else f"CERRADO ({state.vex_status.value})"
+    head = f"## {emoji} {label} — {meaning} · " + (
+        f"**VENCIDO** desde {_date(fix)}" if overdue else f"corregir antes del {_date(fix)}"
+    )
     lines = [
         f"<!-- vulnpipe:fingerprint={state.fingerprint} kind={kind} -->",
-        f"**Grupo** `{state.group_id}` · hallazgos: {', '.join(md_escape(x) for x in state.finding_ids)}",
+        head if state.is_open else f"## {emoji} {label} · {status}",
         "",
-        "| Campo | Valor |",
-        "|---|---|",
-        f"| SSVC | {state.ssvc_decision.value} (fila {state.ssvc_row}) |",
-        f"| Entradas | E={inputs.get('exploitation')} · A={inputs.get('automatable')} · "
-        f"TI={inputs.get('technical_impact')} · MP={inputs.get('mission_prevalence')} |",
-        f"| KEV / EPSS | {'sí' if state.kev else 'no'} / {state.epss if state.epss is not None else '-'} |",
-        f"| Vence | {due.isoformat() if due else '-'} |",
-        f"| Estado VEX | {state.vex_status.value} |",
-        f"| Autonomía | {state.autonomy_level.value} |",
-        f"| Dueño | {state.owner} |",
-        f"| Título del escáner | {md_escape(d.get('title'))} |",
+        f"> **{md_escape(_subject(state))}** en **{md_escape(package)}"
+        + (f" {md_escape(version)}" if version else "")
+        + f"** · {where} ({exposure}) · dueño **{md_escape(state.owner or 'security')}**",
+        f"> Escáner: _{md_escape(d.get('title'))}_",
         "",
-        f"**Acción:** {md_escape(vex.get('action_statement') or vex.get('impact_statement'))}",
+        "| KEV | EPSS | CVSS-BTE (estimado) | Estado VEX | Autonomía | ¿Requiere persona? |",
+        "|---|---|---|---|---|---|",
+        f"| {'**sí**' if state.kev else 'no'} | {state.epss if state.epss is not None else '-'} | "
+        f"{(d.get('cvss_bte') or {}).get('band', '-')} | {state.vex_status.value} | {state.autonomy_level.value} | "
+        f"{'**sí**' if state.needs_human else 'no'} |",
+        "",
+        "### Por qué esta prioridad (CISA SSVC)",
+        "| Punto de decisión | Valor | Por qué |",
+        "|---|---|---|",
     ]
+    for key in ("exploitation", "automatable", "technical_impact", "mission_prevalence", "public_wellbeing"):
+        if key in inputs:
+            lines.append(f"| {_INPUT_LABEL[key]} | `{inputs[key]}` | {md_escape(rationale.get(key, '-'))} |")
+    lines += [
+        f"| **Decisión** | **{label}** | Tabla 9 de CISA, fila {state.ssvc_row} |",
+        "",
+        f"**Plazo:** corregir antes del **{_date(fix)}**"
+        + (f" · mitigar antes del {_date(mitigate)}" if mitigate else "")
+        + f" · base: {', '.join(md_escape(b) for b in d.get('deadline_basis') or ['-'])}"
+        + f" · detectado el {_date(state.first_seen)}",
+    ]
+    bte = (d.get("cvss_bte") or {}).get("rationale") or []
+    if bte:
+        lines.append(f"**CVSS-BTE:** {' · '.join(md_escape(r) for r in bte)}")
+
+    lines += ["", "### Qué hacer"]
+    action = vex.get("action_statement") or vex.get("impact_statement")
+    if action:
+        lines.append(f"- **Acción:** {md_escape(action)}")
     if d.get("mitigation"):
-        lines.append(f"**Mitigación mientras no hay parche:** {md_escape(d['mitigation'])}")
+        lines.append(f"- **Mitigación mientras no hay parche:** {md_escape(d['mitigation'])}")
+    reasons = [r for r in state.human_required_reasons if r in REASON_TEXT]
+    lines += [f"- [ ] {REASON_TEXT[r]}" for r in reasons]
+
     ai = state.ai_analysis
     if ai:
-        lines += ["", "**Análisis de IA (verificado por código; sugiere, no decide):**"]
+        lines += ["", "### Análisis de IA (verificado por código: sugiere, no decide)"]
         if "summary" in ai:
-            lines.append(f"- Resumen: {md_escape(ai['summary']['output'].get('summary_es'))}")
+            lines.append(f"> {md_escape(ai['summary']['output'].get('summary_es'))}")
+            lines.append("")
+        if "injection" in ai:
+            inj = ai["injection"]["output"]
+            if inj.get("is_instruction_to_ai"):
+                lines.append(
+                    f"- ⛔ **Instrucciones dirigidas a la IA en el texto del escáner** "
+                    f"(campo `{md_escape(inj.get('field'))}`): {_code(inj.get('quoted_span'))}"
+                )
+            else:
+                lines.append("- Inyección en el texto del escáner: no detectada")
         if "reachability" in ai:
             r = ai["reachability"]["output"]
-            cites = ", ".join(f"`{md_escape(e['file'])}:{e['line']}`" for e in r.get("evidence", []))
-            lines.append(f"- Reachability: {'alcanzable' if r.get('reachable') else 'no alcanzable'} {cites}")
+            ep = r.get("entrypoint") or {}
+            auth = {True: "requiere sesión", False: "**sin autenticación**"}.get(r.get("requires_auth"), "")
+            entry = f" · entrada {_code(_loc(ep))} {md_escape(ep.get('route'))} {auth}" if ep else ""
+            lines.append(f"- **Alcanzable desde el código:** {'sí' if r.get('reachable') else 'no'}{entry}")
+            for e in r.get("evidence", [])[:4]:
+                lines.append(f"  - {_code(_loc(e))} → {_code(e.get('snippet'))}")
         if "contrast" in ai:
             for c in ai["contrast"]["output"].get("contradictions", []):
-                lines.append(f"- Contradicción entre fuentes: {md_escape(c)}")
+                lines.append(f"- ⚠️ **Contradicción entre fuentes:** {md_escape(c)}")
         if "remediation" in ai:
             draft = ai["remediation"]["output"]
-            risk = draft.get("breaking_change_risk")
-            lines.append(f"- Borrador de PR: {md_escape(draft.get('pr_title'))} (riesgo de cambio: {risk})")
+            lines += [
+                f"- **Borrador de corrección:** {md_escape(draft.get('pr_title'))}",
+                f"  - {md_escape(draft.get('upgrade_from'))} → **{md_escape(draft.get('upgrade_to'))}** "
+                f"(versión verificada) · riesgo de cambio: {md_escape(draft.get('breaking_change_risk'))}",
+                f"  - Plan de prueba: {md_escape((draft.get('test_plan') or '')[:500])}",
+            ]
         first = next(iter(ai.values()))
-        lines.append(f"- Modelo: {md_escape(first.get('model_id'))} · prompt {first.get('prompt_version')}")
-    reasons = [r for r in state.human_required_reasons if r in REASON_TEXT]
-    if reasons:
-        lines += ["", "**Requiere una persona:**", *[f"- [ ] {REASON_TEXT[r]}" for r in reasons]]
+        lines.append(
+            f"\n_Modelo {md_escape(first.get('model_id'))} · prompt {first.get('prompt_version')} · "
+            "solo se muestra lo que pasó la verificación (citas, versiones y esquema)._"
+        )
+
     if kind == "incident":
         lines += [
             "",
-            "**Triage forense (CISA BOD 26-04, guía de implementación):**",
+            "### Triage forense (CISA BOD 26-04, guía de implementación)",
             "- [ ] Acotar el alcance (activos, ventana de exposición)",
             "- [ ] Preservar evidencia antes de parchear",
             "- [ ] Contener si hay indicios",
             "- [ ] Analizar: explotación, persistencia, movimiento lateral, exfiltración",
             "- [ ] Concluir: sin indicios (firma humana) o escalar a incidente",
         ]
-    lines += ["", "_Generado por vulnpipe. El texto del escáner se muestra escapado (OWASP LLM05)._"]
+    decisions = [f"{h.action.value} por {md_escape(h.by)}" for h in state.human_decisions]
+    lines += [
+        "",
+        "<details><summary>Trazabilidad</summary>",
+        "",
+        f"- Grupo `{state.group_id}` · hallazgos: {', '.join(md_escape(x) for x in state.finding_ids)}",
+        f"- Carril: {state.lane.value if state.lane else '-'} · causa raíz: {md_escape(d.get('root_cause'))}",
+        f"- Decisiones humanas: {', '.join(decisions) or 'ninguna'}",
+        f"- Reaperturas: {state.reopen_count} · reglas aplicadas: {', '.join(state.rules_applied) or 'ninguna'}",
+        "- Cada cambio está en el ledger encadenado (`state/ledger.jsonl`, bucket de evidencia).",
+        "",
+        "</details>",
+        "",
+        "_Generado por vulnpipe. El texto del escáner y de la IA se muestra escapado (OWASP LLM05)._",
+    ]
     return "\n".join(lines)
 
 
-def build_tickets(states: list[GroupState]) -> list[Ticket]:
+def build_tickets(states: list[GroupState], now: datetime | None = None) -> list[Ticket]:
     tickets: list[Ticket] = []
     for state in sorted(states, key=lambda s: (-s.ssvc_decision.rank, s.group_id)):
         status = "open" if state.is_open else "closed"
-        subject = state.cve or state.last_decision.get("cwe") or "hallazgo"
-        root = state.last_decision.get("root_cause") or "-"
-        title = f"[{state.ssvc_decision.value.upper()}] {subject} en {root}"
-        if state.package_name:
-            title += f" ({state.package_name})"
         kinds = ["remediation"] + (["incident"] if state.forensic_triage_required else [])
         for kind in kinds:
             tickets.append(
@@ -145,8 +286,8 @@ def build_tickets(states: list[GroupState]) -> list[Ticket]:
                     fingerprint=state.fingerprint,
                     group_id=state.group_id,
                     kind=kind,
-                    title=(("[INCIDENTE] " if kind == "incident" else "") + md_escape(title))[:250],
-                    body=_body(state, kind),
+                    title=_title(state, kind, now),
+                    body=_body(state, kind, now),
                     labels=_labels(state, kind),
                     owner=state.owner or "security",
                     due=state.due_dates.get("fix"),

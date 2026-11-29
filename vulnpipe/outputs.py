@@ -33,5 +33,5 @@ def write_outputs(ws: Workspace, store: StateStore, ledger: Ledger, env: Env, *,
     )
     dump("decisions.json", [s.model_dump(mode="json") for s in states])
     dump("metrics.json", metrics.model_dump(mode="json"))
-    log = FileSink(ws.output("tickets.json")).sync(build_tickets(states))
+    log = FileSink(ws.output("tickets.json")).sync(build_tickets(states, now))
     return ["report.md", "vex.json", "tickets.json", "decisions.json", "metrics.json", *log]
