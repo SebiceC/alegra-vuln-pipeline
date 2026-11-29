@@ -1,0 +1,18 @@
+{
+  "batch_id": "semana-4",
+  "scanned_at": "2026-12-18T08:00:00Z",
+  "scope": { "repos": ["marketing-landing"], "images": [], "host_groups": [] },
+  "findings": [
+    {
+      "id": "w4-010",
+      "source": "dependency-scanner",
+      "category": "code",
+      "cve": "CVE-2026-34444",
+      "cvss": 5.3,
+      "title": "Regular expression denial of service in slug-maker",
+      "package": { "name": "slug-maker", "ecosystem": "npm", "version": "1.2.0", "fixedVersion": "1.2.1" },
+      "exploitPublic": false,
+      "asset": { "repo": "marketing-landing", "environment": "production", "internetFacing": true }
+    }
+  ]
+}

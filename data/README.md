@@ -7,6 +7,7 @@
 | `sample_vulns.json` | Semana 1: las 6 vulnerabilidades del reto (literales) + vuln-007 a vuln-011 para cubrir casos que faltan |
 | `rescan_semana2.json` | Re-escaneo de la semana 2: cierres, corrección parcial de OpenSSL (8 de 38 imágenes pendientes) y un caso nuevo que resuelve una regla aprendida |
 | `rescan_semana3.json` | Re-escaneo parcial (solo billing-api): una regresión de vuln-001 que debe reabrirse |
+| `rescan_semana4.json` | Re-escaneo de `marketing-landing` después de fusionar el PR de corrección de `deep-merge-lite`: ese hallazgo ya no aparece (→ `fixed`, runbook confirmado) y `slug-maker` sigue (→ PR automático una vez que una persona le asigna dueño) |
 | `inventory.json` | Inventario de activos (NIST 800-53 CM-8): dueños, exposición, función, imagen base, SBOM |
 | `mock_threat_intel.json` | KEV y EPSS mock por CVE |
 | `mock_threat_intel_update.json` | Actualización mock para `vulnpipe sweep`: el CVE de vuln-003 entra a KEV |
