@@ -22,7 +22,7 @@ Está construido y **desplegado en AWS**: recibe los escaneos, prioriza, abre ti
 
 ## Pruébalo en 2 minutos (sin credenciales)
 
-No necesitas cuenta de AWS ni claves de IA: la demo corre en tu equipo con los datos del reto y respuestas de IA grabadas.
+No necesitas cuenta de AWS ni claves de IA: la demo corre en tu equipo con los datos del reto. Las respuestas de la IA en la demo **no vienen de un modelo**: están escritas a mano para probar el código que verifica a la IA. La ejecución con Claude real está en [docs/ejemplo-ejecucion-ia](docs/ejemplo-ejecucion-ia/README.md) y en la [comparativa de modelos](docs/comparativa-modelos/README.md).
 
 **Requisitos:** Python 3.12 o superior y git.
 

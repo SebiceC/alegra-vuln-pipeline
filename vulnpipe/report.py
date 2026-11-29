@@ -61,8 +61,8 @@ def render(states: list[GroupState], metrics: Metrics, *, now: datetime, title: 
         f"- Por estado: {', '.join(f'{k}: {v}' for k, v in sorted(metrics.by_status.items()))}",
         f"- Abiertos por SSVC: {', '.join(f'{k}: {v}' for k, v in sorted(metrics.open_by_ssvc.items())) or '-'}",
         f"- Abiertos vencidos: {metrics.open_overdue}",
-        f"- Sin intervención humana: {metrics.resolved_without_human} de {metrics.groups} "
-        f"({metrics.pct_without_human:.0%}); requieren persona: {metrics.needing_human}",
+        f"- No requieren intervención humana: {metrics.no_human_needed} de {metrics.groups} "
+        f"({metrics.pct_no_human_needed:.0%}); requieren persona: {metrics.needing_human}",
         f"- Ruido eliminado por consolidación: {metrics.noise_reduction:.0%}",
         "",
         "## Decisiones",

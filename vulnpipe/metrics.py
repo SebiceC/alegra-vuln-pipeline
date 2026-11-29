@@ -23,16 +23,16 @@ class Metrics(BaseModel):
     by_status: dict[str, int]
     open_by_ssvc: dict[str, int]
     open_overdue: int
-    resolved_without_human: int
+    no_human_needed: int  # grupos que NO requieren a una persona (abiertos o cerrados)
     needing_human: int
-    pct_without_human: float
+    pct_no_human_needed: float
     human_reasons: dict[str, int]
     reopened: int
     time_to_fix_hours: dict[str, float]  # promedio por decisión SSVC
     rules_applied: int
     avg_processing_ms_per_finding: float
     manual_minutes_baseline: int
-    estimated_hours_saved: float
+    estimated_hours_saved: float  # ESTIMACIÓN: supone manual_minutes_baseline de triage manual por hallazgo
     ledger_entries: int
 
 
@@ -62,9 +62,9 @@ def compute(states: list[GroupState], ledger: Ledger, policy: Policy, *, now: da
         by_status=dict(Counter(s.vex_status.value for s in states)),
         open_by_ssvc=dict(Counter(s.ssvc_decision.value for s in open_states)),
         open_overdue=sum(1 for s in open_states if s.due_dates.get("fix") and s.due_dates["fix"] < now),
-        resolved_without_human=groups - len(human),
+        no_human_needed=groups - len(human),
         needing_human=len(human),
-        pct_without_human=round((groups - len(human)) / groups, 3) if groups else 0.0,
+        pct_no_human_needed=round((groups - len(human)) / groups, 3) if groups else 0.0,
         human_reasons=dict(reasons),
         reopened=sum(s.reopen_count for s in states),
         time_to_fix_hours={k: round(sum(v) / len(v), 1) for k, v in ttf.items()},

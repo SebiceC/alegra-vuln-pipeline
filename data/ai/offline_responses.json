@@ -1,5 +1,5 @@
 {
-  "_note": "Respuestas OFFLINE del agente para correr la demo sin credenciales. Hoy son fixtures escritos a mano con el formato exacto que exige cada tarea; se reemplazarán por la salida grabada de una ejecución real con Amazon Bedrock (docs/ejemplo-ejecucion-ia/). El código las verifica igual que a una respuesta real: si una cita no existe, se descarta.",
+  "_note": "Respuestas OFFLINE del agente para correr la demo sin credenciales. Son fixtures escritos a mano con el formato exacto que exige cada tarea; no vienen de un modelo. La ejecución con un modelo real está en docs/ejemplo-ejecucion-ia/ y docs/comparativa-modelos/. El código las verifica igual que a una respuesta real: si una cita no existe, se descarta.",
   "_model_id": "offline-fixture-v1",
   "responses": {
     "injection:vuln-001": {"is_instruction_to_ai": false, "field": null, "quoted_span": null},
