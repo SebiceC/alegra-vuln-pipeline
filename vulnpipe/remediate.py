@@ -236,8 +236,9 @@ def open_fix_prs(
         if plan is None:
             continue
         pr, created = prs.open(plan)
-        merging = False
-        if created and auto_merge and plan.standard_change:
+        merging = bool(pr.get("auto_merge"))
+        # También para un PR que ya existía (p. ej. abierto antes de proteger la rama).
+        if auto_merge and plan.standard_change and not merging:
             prs.enable_auto_merge(pr)
             merging = True
         url = pr["html_url"]
