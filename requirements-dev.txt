@@ -15,7 +15,7 @@ Pygments==2.21.0
 pytest==9.2.0
 pytest-cov==7.1.0
 PyYAML==6.0.4
-regex==2026.11.25
+regex==2026.11.30
 ruff==0.17.6
 sympy==1.14.0
 typing-inspection==0.4.5
