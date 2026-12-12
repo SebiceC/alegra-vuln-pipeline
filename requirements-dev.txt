@@ -1,5 +1,5 @@
 annotated-types==0.8.0
-cfn-lint==1.61.0
+cfn-lint==1.62.0
 colorama==0.4.6
 coverage==7.17.5
 iniconfig==2.3.1
