@@ -28,7 +28,7 @@ Se usan dos ejes separados:
 
 | SSVC | Nivel | Qué hace el sistema solo |
 |---|---|---|
-| Track | L1 | Prepara la corrección (abre el PR o el ticket) y avisa. Nunca hace merge |
+| Track | L1 | Prepara la corrección (abre el PR o el ticket) y avisa.  |
 | Track\* | L1 | Igual que Track, con monitoreo más cercano |
 | Attend | L2 | Prepara todo; una persona aprueba el merge, el rebuild o la mitigación |
 | Act | L2 | Igual que Attend, con escalamiento más rápido (política) |
